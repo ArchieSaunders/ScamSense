@@ -18,6 +18,8 @@ interface Props {
   onIdentity?: (identity: FakeIdentity) => void;
   /** Generate a fresh identity instead of reusing the stored one (e.g. on "New call"). */
   fresh?: boolean;
+  /** Replace the scenario title (e.g. "Mystery call", so the header doesn't give the answer away). */
+  titleOverride?: string;
 }
 
 const ROWS: { key: keyof FakeIdentity; label: string; group: "you" | "bank" | "secret" }[] = [
@@ -54,7 +56,14 @@ const GROUPS = [
   { id: "secret", title: "Secrets (a real bank never asks)" },
 ] as const;
 
-export default function ScenarioBrief({ scenario, variant = "full", defaultOpen = true, onIdentity, fresh }: Props) {
+export default function ScenarioBrief({
+  scenario,
+  variant = "full",
+  defaultOpen = true,
+  onIdentity,
+  fresh,
+  titleOverride,
+}: Props) {
   const [identity, setIdentity] = useState<FakeIdentity | null>(null);
   const [open, setOpen] = useState(variant === "full" ? true : defaultOpen);
   const brief = SCENARIO_BRIEFS[scenario];
@@ -87,7 +96,7 @@ export default function ScenarioBrief({ scenario, variant = "full", defaultOpen 
       <div className="flex items-start justify-between gap-4">
         <div>
           <p className="text-xs font-semibold uppercase tracking-[0.2em] text-blue-300">Your scenario brief</p>
-          <h2 className={`mt-1 font-semibold text-white ${compact ? "text-base" : "text-xl"}`}>{brief.title}</h2>
+          <h2 className={`mt-1 font-semibold text-white ${compact ? "text-base" : "text-xl"}`}>{titleOverride ?? brief.title}</h2>
         </div>
         {compact && (
           <button

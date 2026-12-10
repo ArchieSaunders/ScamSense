@@ -372,13 +372,13 @@ export default function CallClient({ scenarioId, mystery = false }: { scenarioId
               Debrief with {debrief.name}: the caller has dropped the act
             </div>
           )}
-          {status === "live" && (
+          {status === "live" && !awaitingVerdict && (
             <div className="absolute left-4 top-4 flex items-center gap-2 rounded-full bg-black/50 px-3 py-1 text-sm">
               <span className="h-2 w-2 animate-pulse rounded-full bg-red-500" /> {mmss}
             </div>
           )}
           <div className="absolute inset-x-0 bottom-0 flex justify-center gap-4 p-5">
-            {status === "live" && (
+            {status === "live" && !awaitingVerdict && (
               <>
                 <button onClick={toggleMute} className="rounded-full bg-white/10 px-5 py-3 backdrop-blur hover:bg-white/20">
                   {muted ? "Unmute" : "Mute"}
@@ -411,6 +411,7 @@ export default function CallClient({ scenarioId, mystery = false }: { scenarioId
             <ScenarioBrief
               scenario={scenarioId as ScenarioKey}
               variant="panel"
+              titleOverride={mystery ? "Mystery call" : undefined}
               defaultOpen={status !== "live"}
               onIdentity={(id) => (identityRef.current = id)}
             />
