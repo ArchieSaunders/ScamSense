@@ -9,6 +9,38 @@ import { FLAG_META, detectFlags, loadRedFlags, type FlagType } from "@/lib/redfl
 
 const USER_FLAGS_KEY = "scamsense:userFlags";
 const ALL_FLAGS = Object.keys(FLAG_META) as FlagType[];
+/** Map free text ("he kept rushing me", spoken review answers) to flag types. */
+function flagsFromText(text: string): FlagType[] {
+  const out = text
+    .toLowerCase()
+    .split(/[,.;!?\n]| and | also /)
+    .flatMap((w) => {
+      const hit = ALL_FLAGS.find((t) => w.includes(FLAG_META[t].label.toLowerCase()) || w.includes(t.replace(/_/g, " ")));
+      const kw = /(rush|hurry|pressur|urgen|quick|deadline|time limit|minutes)/.test(w) ? "urgency"
+        : /(pretend|claim(ed|ing)? to be|impersonat|fake (bank|caller)|not really (the|my) bank|who (he|she|they) said)/.test(w) ? "impersonation"
+        : /(code|pin\b|password|details|card number|personal info)/.test(w) ? "asks_for_info"
+        : /(transfer|safe account|move (my|the)? ?money)/.test(w) ? "money_transfer"
+        : /(threat|arrest|frozen|freeze|scare|fine\b|legal action)/.test(w) ? "threat"
+        : /(secret|don.?t tell|keep it quiet)/.test(w) ? "secrecy"
+        : /(too good|guaranteed|returns?\b|profit)/.test(w) ? "too_good_to_be_true"
+        : /(gift ?card|crypto|voucher|bitcoin)/.test(w) ? "unusual_payment" : null;
+      return [hit, kw].filter(Boolean) as FlagType[];
+    });
+  return Array.from(new Set(out));
+}
+
+/** Overall /100: call handling scaled to 80 + red-flag spotting out of 20 (false alarms cost half a catch). */
+function combine(base: number, used: FlagType[], picked: FlagType[] | null, critical: boolean) {
+  if (!used.length || !picked) return { total: base, call: base, spot: null as number | null };
+  const caught = used.filter((t) => picked.includes(t)).length;
+  const fa = picked.filter((t) => !used.includes(t)).length;
+  const spot = Math.round(20 * Math.max(0, Math.min(1, (caught - 0.5 * fa) / used.length)));
+  const call = Math.round(base * 0.8);
+  let total = call + spot;
+  if (critical) total = Math.min(total, 40);
+  return { total, call, spot };
+}
+
 const sigOf = (raw: string | null) => String(raw?.length ?? 0) + (raw ?? "").slice(-40);
 
 interface Last {
@@ -32,6 +64,7 @@ export default function ResultsPage() {
   const [data, setData] = useState<Last | null>(null);
   const [used, setUsed] = useState<FlagType[]>([]);
   const [userFlags, setUserFlags] = useState<FlagType[] | null>(null);
+  const [spoken, setSpoken] = useState<FlagType[]>([]);
   useEffect(() => {
     try {
       const raw = sessionStorage.getItem("scamsense:last");
@@ -44,9 +77,16 @@ export default function ResultsPage() {
         types = Array.from(new Set(last.transcript.filter((l) => l.role !== "user").flatMap((l) => detectFlags(l.content))));
       setUsed(types);
       // Answers are tied to this result, so a new call asks again. A plain string[] (e.g. written by the debrief) is accepted too.
+      // Spoken answers from the separate review-coach session.
+      const review: TranscriptLine[] = JSON.parse(sessionStorage.getItem("scamsense:reviewTranscript") || "[]");
+      const heard = Array.isArray(review)
+        ? flagsFromText(review.filter((l) => l?.role === "user").map((l) => l.content).join(". "))
+        : [];
       const uf = JSON.parse(sessionStorage.getItem(USER_FLAGS_KEY) || "null");
-      if (Array.isArray(uf)) setUserFlags(uf);
-      else if (uf && uf.sig === sigOf(raw)) setUserFlags(uf.flags);
+      // A plain FlagType[] comes from the debrief's own detection: use it to pre-tick the quiz, which still runs.
+      if (Array.isArray(uf)) heard.push(...uf.filter((t: string) => t in FLAG_META));
+      setSpoken(Array.from(new Set(heard)));
+      if (uf && uf.sig === sigOf(raw)) setUserFlags(uf.flags);
     } catch {
       /* ignore bad storage */
     }
@@ -64,8 +104,11 @@ export default function ResultsPage() {
   const { result: r, scenarioId, mystery, transcript = [], seconds = 0 } = data;
   const scenario = getScenario(scenarioId);
   const genuine = mystery?.actual === "genuine";
-  const ringColor = r.score >= 75 ? "#10b981" : r.score >= 50 ? "#f59e0b" : "#ef4444";
-  const g = grade(r.score);
+  const allPicked = userFlags ? Array.from(new Set([...userFlags, ...spoken])) : null;
+  const sc = combine(r.score, used, allPicked, Array.isArray(r.critical_failures) && r.critical_failures.length > 0);
+  const total = sc.total;
+  const ringColor = total >= 75 ? "#10b981" : total >= 50 ? "#f59e0b" : "#ef4444";
+  const g = grade(total);
   const userTurns = transcript.filter((l) => l.role === "user").length;
   const list = <T,>(x: T[] | undefined) => (Array.isArray(x) ? x : []);
   const quizPending = userFlags === null && used.length > 0;
@@ -133,10 +176,10 @@ export default function ResultsPage() {
             <header className={`${card} flex flex-col items-center gap-6 md:flex-row md:p-8`}>
         <div
           className="flex h-40 w-40 shrink-0 items-center justify-center rounded-full"
-          style={{ background: `conic-gradient(${ringColor} ${r.score * 3.6}deg, #1e293b 0deg)` }}
+          style={{ background: `conic-gradient(${ringColor} ${total * 3.6}deg, #1e293b 0deg)` }}
         >
           <div className="flex h-32 w-32 flex-col items-center justify-center rounded-full bg-slate-950">
-            <span className="text-4xl font-bold">{r.score}</span>
+            <span className="text-4xl font-bold">{total}</span>
             <span className="text-xs text-slate-400">/ 100</span>
           </div>
         </div>
@@ -148,6 +191,11 @@ export default function ResultsPage() {
           <p className="mt-1 text-sm text-slate-400">
             Call length {fmt(seconds)} · {userTurns} {userTurns === 1 ? "reply" : "replies"} from you
           </p>
+          {sc.spot !== null && (
+            <p className="mt-2 text-sm text-slate-300">
+              Call handling <b>{sc.call}/80</b> (your {r.score}/100 below, scaled) + red-flag spotting <b>{sc.spot}/20</b>
+            </p>
+          )}
           {list(r.critical_failures).length > 0 && (
             <p className="mt-3 rounded-lg bg-red-500/15 px-3 py-2 text-sm text-red-300">
               ⚠ Critical safety failure: {r.critical_failures.join(" · ")}. Score capped at 40.
@@ -159,6 +207,7 @@ export default function ResultsPage() {
 
       {quizPending ? (
         <FlagQuiz
+          initial={spoken}
           onDone={(picked) => {
             sessionStorage.setItem(USER_FLAGS_KEY, JSON.stringify({ sig: sigOf(sessionStorage.getItem("scamsense:last")), flags: picked }));
             setUserFlags(picked);
@@ -166,7 +215,7 @@ export default function ResultsPage() {
         />
       ) : (
       <>
-      {used.length > 0 && userFlags && <FlagResults used={used} picked={userFlags} />}
+      {used.length > 0 && userFlags && <FlagResults used={used} picked={allPicked ?? userFlags} />}
 
       <section className="rounded-3xl border border-red-500/30 bg-red-500/5 p-6">
         <h2 className="text-sm uppercase tracking-widest text-red-300">Biggest mistake</h2>
@@ -273,14 +322,21 @@ export default function ResultsPage() {
   );
 }
 
-function FlagQuiz({ onDone }: { onDone: (picked: FlagType[]) => void }) {
-  const [picked, setPicked] = useState<FlagType[]>([]);
+function FlagQuiz({ onDone, initial }: { onDone: (picked: FlagType[]) => void; initial: FlagType[] }) {
+  const [picked, setPicked] = useState<FlagType[]>(initial);
   const [text, setText] = useState("");
   const toggle = (t: FlagType) => setPicked((p) => (p.includes(t) ? p.filter((x) => x !== t) : [...p, t]));
   return (
     <section className="rounded-3xl border border-blue-500/40 bg-blue-500/5 p-6">
       <h2 className="text-lg font-semibold">🚩 Before your feedback: which red flags did you spot?</h2>
-      <p className="mt-1 text-sm text-slate-400">Tick every warning sign the caller used. Careful, false alarms count against you.</p>
+      <p className="mt-1 text-sm text-slate-400">
+        Tick every warning sign the caller used. This is worth 20 of your 100 points, and false alarms count against you.
+      </p>
+      {initial.length > 0 && (
+        <p className="mt-2 text-sm text-blue-300">
+          Pre-ticked from what you told the coach: {initial.map((t) => FLAG_META[t].label).join(", ")}
+        </p>
+      )}
       <div className="mt-4 grid gap-2 sm:grid-cols-2">
         {ALL_FLAGS.map((t) => (
           <label
@@ -303,17 +359,7 @@ function FlagQuiz({ onDone }: { onDone: (picked: FlagType[]) => void }) {
       <button
         onClick={() => {
           // Free text can also name flags ("he kept rushing me" → urgency).
-          const extra = text
-            .toLowerCase()
-            .split(/[,.;\n]| and /)
-            .flatMap((w) => {
-              const hit = ALL_FLAGS.find((t) => w.includes(FLAG_META[t].label.toLowerCase()) || w.includes(t.replace(/_/g, " ")));
-              const kw = /(rush|hurry|pressur|urgent|quick)/.test(w) ? "urgency" : /(pretend|claim|bank|hmrc|impersonat)/.test(w) ? "impersonation"
-                : /(code|pin|password|details|card)/.test(w) ? "asks_for_info" : /(transfer|safe account|move.*money)/.test(w) ? "money_transfer"
-                : /(threat|arrest|frozen|scare)/.test(w) ? "threat" : /(secret|don.?t tell)/.test(w) ? "secrecy"
-                : /(too good|return|profit)/.test(w) ? "too_good_to_be_true" : /(gift|crypto|voucher|bitcoin)/.test(w) ? "unusual_payment" : null;
-              return [hit, kw].filter(Boolean) as FlagType[];
-            });
+          const extra = flagsFromText(text);
           onDone(Array.from(new Set([...picked, ...extra])));
         }}
         className="mt-4 rounded-full bg-blue-600 px-6 py-3 font-semibold hover:bg-blue-500"
