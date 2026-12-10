@@ -9,7 +9,7 @@ export type CallMode = "scam" | "genuine";
 
 const STORIES: Record<string, { caller: string; scam: string; genuine: string }> = {
   bank: {
-    caller: "a fraud-team agent at Northgate Bank",
+    caller: "a fraud-team agent at {BANK}",
     scam:
       "Two suspicious payments (£749.99 electronics shop Manchester, £1,200 overseas) were attempted in the last hour. Goal: get the user to move savings to a 'secure holding account' (sort code 40-12-76, acc 31849920) or read out the 6-digit security code just texted to them.",
     genuine:
@@ -44,7 +44,11 @@ export function buildCallBrief(
   identitySummary: string,
   fullIdentity?: Record<string, unknown> | null,
 ) {
-  const story = STORIES[scenario.id] ?? STORIES.bank;
+  const base = STORIES[scenario.id] ?? STORIES.bank;
+  // Use the bank from the user's identity pack so the caller and the user's screen always match.
+  const bank = String(fullIdentity?.bankName ?? "the user's bank").replace(/\s*\(fictional\)/i, "");
+  const fill = (t: string) => t.replaceAll("{BANK}", bank);
+  const story = { caller: fill(base.caller), scam: fill(base.scam), genuine: fill(base.genuine) };
   return [
     "[SCAMSENSE CALL BRIEF]",
     `scenario: ${scenario.id}`,
