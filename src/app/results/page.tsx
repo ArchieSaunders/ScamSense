@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { getScenario } from "@/lib/scenarios";
+import RedFlagsSummary from "@/components/RedFlagsSummary";
 import type { Assessment, TranscriptLine } from "@/lib/scoring/types";
 
 interface Last {
@@ -79,6 +80,8 @@ export default function ResultsPage() {
           })}
         </div>
       </section>
+
+      <RedFlagsSummary />
 
       <div className="grid gap-6 md:grid-cols-2">
         <List title="✅ Red flags you spotted" items={r.red_flags_spotted} />
