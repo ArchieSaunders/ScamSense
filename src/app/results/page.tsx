@@ -55,7 +55,7 @@ export default function ResultsPage() {
   return (
     <main className="mx-auto w-full max-w-5xl space-y-6 p-6 md:p-10">
       <p className="text-center text-xs uppercase tracking-widest text-slate-500">
-        Educational simulation · fictional bank · no real details were collected
+        Educational simulation · {mystery ? "mystery call" : scenarioId === "investment" ? "fictional investment firm" : scenarioId === "hmrc" ? "impersonated tax office" : "fictional bank"} · no real details were collected
       </p>
 
       {mystery && (
