@@ -248,6 +248,8 @@ export default function CallClient({ scenarioId, mystery = false }: { scenarioId
           mode: "review",
           // Fills the agent's first message: "Hello, is that Jamie? I'm calling from ScamSense. I'm Sam, ..."
           callerOrg: `ScamSense. I'm ${debrief.name}, your coach, and that last call was a simulated scam`,
+          // Coach opener for the agent's First message ({{opening_line}}): starts the review straight away.
+          openingLine: `Hi ${(identityRef.current?.fullName ?? "").split(" ")[0] || "there"}, I'm ${debrief.name}, your fraud-awareness coach. That call was a simulated scam. Before I tell you anything, which warning signs did you notice?`,
           // The JSON name lets the server fill {{user_name}} in the greeting.
           callBrief:
             buildReviewBrief(scenario!, debrief, flags, scamTranscriptRef.current) +

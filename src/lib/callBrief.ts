@@ -106,9 +106,15 @@ export function saveDebrief(d: DebriefSettings) {
 
 /** Message that flips the agent into REVIEW MODE as the configured debriefer. */
 export function buildReviewMessage(d: DebriefSettings, flagsUsed: string[] = []) {
-  const len = d.length === "short" ? "keep each turn under 3 sentences" : "you can use up to 6 sentences per turn";
-  const used = flagsUsed.length ? flagsUsed.join("; ") : "work them out from the conversation";
-  return `[SIMULATION OVER] debriefer_name: ${d.name}. tone: ${d.tone}. length: ${len}. SECRET_FLAGS_USED (do NOT say these until step 3): ${used}. Follow REVIEW MODE steps exactly: 1) Drop the caller role, introduce yourself as ${d.name} and say it was a simulated scam. 2) Ask me to name the red flags I noticed, then STOP and wait for my answer. Give no hints, examples or advice before I answer or say I don't know. 3) Only then compare my answer with SECRET_FLAGS_USED: which I caught and which I missed, quoting what you said. 4) Then give the one best piece of advice for a real call.`;
+  const len = d.length === "short" ? "keep each turn to 1-3 sentences" : "you can use up to 6 sentences per turn";
+  const used = flagsUsed.length ? flagsUsed.join("; ") : "work them out from the transcript below";
+  return `[SIMULATION OVER] You are ONLY ${d.name}, a fraud-awareness coach (tone: ${d.tone}; ${len}). You are NOT the caller and never speak as them. SECRET_FLAGS_USED (never name these before step 3): ${used}.
+Lead the review actively, one step per turn, and always end your turn with a question until step 5:
+1) Your greeting has already said it was a simulated scam and asked which warning signs they noticed. Listen to their answer.
+2) If they stall, say "I don't know", or give only one, nudge WITHOUT naming any flag, e.g. "What did they ask you for?", "How did they make you feel about time?", "Did they want you to check anything yourself, or stay on the line?" Ask at most two nudges.
+3) Then reveal: which red flags they caught (praise) and which they missed, quoting what the caller said.
+4) Give 2 practical tips for a real call (hang up and call the official number yourself; never share codes; a scammer fishes for details while a real bank already knows them).
+5) Wrap up warmly and tell them to press "See my score" for their full results.`;
 }
 
 /**
@@ -131,7 +137,6 @@ export function buildReviewBrief(
     "mode: review",
     buildReviewMessage(d, flagsUsed),
     "In step 3 also point out this tell: as the scammer you knew nothing specific about them (no real payments, no card digits) and had to fish for details, whereas a genuine bank already knows those.",
-    "Your greeting has ALREADY introduced you and said the last call was a simulated scam, so start at step 2: ask which red flags they noticed, then wait.",
     "TRANSCRIPT OF THE SCAM CALL YOU (AS THE CALLER) JUST MADE:",
     convo || "(the user said very little)",
     "[END BRIEF]",

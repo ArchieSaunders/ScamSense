@@ -28,11 +28,12 @@ async function anamToken(body: unknown) {
 }
 
 export async function POST(req: Request) {
-  const { scenarioId, callBrief, mode, callerOrg } = (await req.json()) as {
+  const { scenarioId, callBrief, mode, callerOrg, openingLine } = (await req.json()) as {
     scenarioId: string;
     callBrief?: string;
     mode?: string; // "scam" | "genuine" | "review" (review = fresh session straight into the debrief)
     callerOrg?: string; // overrides {{caller_org}} in the first message (used for the review session)
+    openingLine?: string; // full {{opening_line}} (the agent's First message should be just "{{opening_line}}")
   };
   const scenario = getScenario(scenarioId);
   if (!scenario?.live) return NextResponse.json({ error: "Scenario not available" }, { status: 400 });
@@ -53,7 +54,11 @@ export async function POST(req: Request) {
     caller_org:
       callerOrg ||
       (scenario.id === "bank" && bankName ? `the fraud team at ${bankName}` : CALLER_ORG[scenario.id] || "your bank"),
+    opening_line: "",
   };
+  // Agent First message = "{{opening_line}}": callers get the usual opener, the review session a coach opener.
+  dynamicVariables.opening_line =
+    openingLine || `Hello, is that ${dynamicVariables.user_name}? I'm calling from ${dynamicVariables.caller_org}.`;
   const { ELEVENLABS_API_KEY, ANAM_API_KEY, ANAM_AVATAR_ID } = process.env;
   // Per-scenario persona (ANAM_PERSONA_ID_BANK) falls back to ANAM_PERSONA_ID.
   // ANAM_PERSONA_IDS = comma list of caller personas; one is picked at random per call.
