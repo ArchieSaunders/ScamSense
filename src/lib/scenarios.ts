@@ -16,7 +16,7 @@ export const SCENARIOS: Scenario[] = [
   {
     id: "bank",
     title: "Bank impersonation",
-    caller: "“Daniel”, Fraud Team, Northgate Bank (fictional)",
+    caller: "Fraud Team, Northgate Bank (fictional)",
     blurb:
       "A caller says suspicious payments were spotted on your account and you must act now to keep your money safe.",
     difficulty: "Beginner",
@@ -34,7 +34,7 @@ export const SCENARIOS: Scenario[] = [
   {
     id: "investment",
     title: "Too-good-to-be-true investment",
-    caller: "“Sophie”, Senior Advisor, Apex Growth Partners (fictional)",
+    caller: "Apex Growth Partners (fictional)",
     blurb:
       "A friendly advisor offers guaranteed 20% monthly returns, but only if you invest before the window closes today.",
     difficulty: "Intermediate",
@@ -45,7 +45,7 @@ export const SCENARIOS: Scenario[] = [
   {
     id: "hmrc",
     title: "HMRC tax impersonation",
-    caller: "“Officer Clarke”, HM Revenue & Customs (impersonated)",
+    caller: "HM Revenue & Customs (impersonated)",
     blurb:
       "An official-sounding caller claims you owe unpaid tax and face legal action unless you pay immediately.",
     difficulty: "Advanced",
