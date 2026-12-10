@@ -38,7 +38,7 @@ export const SCENARIOS: Scenario[] = [
     blurb:
       "A friendly advisor offers guaranteed 20% monthly returns, but only if you invest before the window closes today.",
     difficulty: "Intermediate",
-    live: false,
+    live: true,
     agentEnvVar: "ELEVENLABS_AGENT_ID_INVESTMENT",
     tactics: ["Unrealistic returns", "Scarcity", "Social proof", "Unusual payment methods (crypto, gift cards)"],
   },
@@ -49,7 +49,7 @@ export const SCENARIOS: Scenario[] = [
     blurb:
       "An official-sounding caller claims you owe unpaid tax and face legal action unless you pay immediately.",
     difficulty: "Advanced",
-    live: false,
+    live: true,
     agentEnvVar: "ELEVENLABS_AGENT_ID_HMRC",
     tactics: ["Authority", "Threats of arrest or fines", "Urgency", "Unusual payment methods"],
   },
