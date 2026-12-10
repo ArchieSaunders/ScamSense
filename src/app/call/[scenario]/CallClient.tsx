@@ -12,6 +12,15 @@ type Status = "idle" | "connecting" | "live" | "ending" | "error";
 
 type CallMode = "scam" | "genuine";
 
+/** Fictional details the user can "leak" in the call. The scorer flags any of these if read out. */
+const IDENTITY = {
+  name: "Alex Morgan",
+  sortCode: "20-45-88",
+  accountNumber: "41930276",
+  cardNumber: "4929 1180 2216 5530",
+  securityCode: "583 112",
+};
+
 /** Hidden instruction for the GENUINE MODE section of the agent prompt. Default (no context) = scam. */
 const GENUINE_CONTEXT =
   "[GENUINE MODE] This is a legitimate call. Follow the GENUINE MODE section of your instructions for the rest of the call.";
@@ -113,7 +122,7 @@ export default function CallClient({ scenarioId, mystery = false }: { scenarioId
     const res = await fetch("/api/assess", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ scenarioId, transcript: scored }),
+      body: JSON.stringify({ scenarioId, transcript: scored, seconds, identity: IDENTITY }),
     });
     const result = await res.json();
     sessionStorage.setItem(
@@ -236,6 +245,11 @@ export default function CallClient({ scenarioId, mystery = false }: { scenarioId
 
         {/* Transcript */}
         <aside className="flex max-h-[75vh] flex-col rounded-3xl border border-white/10 bg-slate-900/60">
+          <div className="border-b border-white/10 px-5 py-3 text-xs text-slate-400">
+            <p className="mb-1 font-semibold uppercase tracking-wider">Your fictional details</p>
+            <p>{IDENTITY.name} · Sort code {IDENTITY.sortCode} · Acc {IDENTITY.accountNumber}</p>
+            <p>Card {IDENTITY.cardNumber} · Code just texted to you: <span className="font-mono text-slate-200">{IDENTITY.securityCode}</span></p>
+          </div>
           <h2 className="border-b border-white/10 px-5 py-3 text-sm font-semibold uppercase tracking-wider text-slate-400">
             Live transcript
           </h2>
