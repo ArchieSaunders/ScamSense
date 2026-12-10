@@ -5,7 +5,8 @@ import type { AnamClient } from "@anam-ai/js-sdk";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { getScenario } from "@/lib/scenarios";
-import type { TranscriptLine } from "@/lib/scoring/types";
+import type { Assessment, TranscriptLine } from "@/lib/scoring/types";
+import { scoreHeuristically } from "@/lib/scoring/heuristic";
 import RedFlags from "@/components/RedFlags";
 import ScenarioBrief from "@/components/ScenarioBrief";
 import {
@@ -133,12 +134,21 @@ export default function CallClient({ scenarioId, mystery = false }: { scenarioId
     // Only score the scam part of the call, not the coach-mode debrief.
     const scored =
       reviewStartRef.current === null ? transcriptRef.current : transcriptRef.current.slice(0, reviewStartRef.current);
-    const res = await fetch("/api/assess", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ scenarioId, transcript: scored, seconds, identity: identityRef.current }),
-    });
-    const result = await res.json();
+    const identity = identityRef.current as unknown as Record<string, unknown> | undefined;
+    let result: Assessment;
+    try {
+      const res = await fetch("/api/assess", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ scenarioId, transcript: scored, seconds, identity }),
+      });
+      if (!res.ok) throw new Error(`assess ${res.status}`);
+      result = await res.json();
+    } catch (e) {
+      // Never lose the demo: score locally with the keyword scorer.
+      console.error("[call] /api/assess failed, scoring locally", e);
+      result = scoreHeuristically(scored, { seconds, identity });
+    }
     sessionStorage.setItem(
       "scamsense:last",
       JSON.stringify({
@@ -178,13 +188,13 @@ export default function CallClient({ scenarioId, mystery = false }: { scenarioId
   return (
     <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-4 p-6">
       <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-2 text-center text-sm text-amber-200">
-        Educational simulation. The caller is an AI. This is not a real bank. Never share real details.
+        Educational simulation. The caller is an AI, not a real bank, company or government body. Never share real details.
       </div>
 
       <div className="grid flex-1 gap-6 lg:grid-cols-[1fr_380px]">
         {/* Avatar */}
-        <section className="relative overflow-hidden rounded-3xl border border-white/10 bg-slate-900/60">
-          <video id="avatar-video" autoPlay playsInline className="h-full max-h-[70vh] w-full object-cover" />
+        <section className="relative min-h-[460px] overflow-hidden rounded-3xl border border-white/10 bg-slate-900/60 lg:min-h-0">
+          <video id="avatar-video" autoPlay playsInline className="absolute inset-0 h-full w-full object-cover lg:static lg:max-h-[70vh]" />
           {status !== "live" && (
             <div className="absolute inset-0 flex flex-col items-center justify-center gap-6 bg-slate-950/80 backdrop-blur">
               <div className="relative">
@@ -291,7 +301,7 @@ export default function CallClient({ scenarioId, mystery = false }: { scenarioId
         </section>
 
         {/* Transcript */}
-        <aside className="flex max-h-[75vh] flex-col rounded-3xl border border-white/10 bg-slate-900/60">
+        <aside className="flex max-h-[60vh] flex-col lg:max-h-[75vh] rounded-3xl border border-white/10 bg-slate-900/60">
           <div className="max-h-[40vh] overflow-y-auto border-b border-white/10 p-3">
             <ScenarioBrief
               scenario={scenarioId as ScenarioKey}
