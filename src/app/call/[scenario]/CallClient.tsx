@@ -85,10 +85,23 @@ export default function CallClient({ scenarioId, mystery = false }: { scenarioId
     setStatus("connecting");
     setError("");
     try {
+      // Hidden brief (scenario, mode, difficulty, fictional identity) goes to the agent as an
+      // ElevenLabs dynamic variable {{call_brief}} when the session is created.
+      const identity = identityRef.current ?? getOrCreateIdentity(scenarioId as ScenarioKey);
+      identityRef.current = identity;
       const res = await fetch("/api/session", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ scenarioId }),
+        body: JSON.stringify({
+          scenarioId,
+          mode: modeRef.current,
+          callBrief: buildCallBrief(
+            scenario!,
+            modeRef.current,
+            agentContextSummary(identity),
+            identity as unknown as Record<string, unknown>,
+          ),
+        }),
       });
       const body = await res.json();
       if (!res.ok) throw new Error(body.error || "Could not start session");
@@ -108,12 +121,12 @@ export default function CallClient({ scenarioId, mystery = false }: { scenarioId
       });
       client.addListener(AnamEvent.CONNECTION_ESTABLISHED, () => {
         setStatus("live");
-        // Hidden brief: the app tells the agent the scenario, mode, difficulty and fictional identity.
-        const id = identityRef.current ?? getOrCreateIdentity(scenarioId as ScenarioKey);
-        identityRef.current = id;
-        client.addContext(
-          buildCallBrief(scenario!, modeRef.current, agentContextSummary(id), id as unknown as Record<string, unknown>),
-        );
+        // Backup only: if the session couldn't carry dynamic variables, try a contextual update.
+        if (body.briefVia !== "dynamic_variables") {
+          client.addContext(
+            buildCallBrief(scenario!, modeRef.current, agentContextSummary(identity), identity as unknown as Record<string, unknown>),
+          );
+        }
       });
       // Fires when the agent ends the call itself (ElevenLabs "End call" tool) or the connection drops.
       client.addListener(AnamEvent.CONNECTION_CLOSED, () => {

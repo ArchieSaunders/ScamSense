@@ -23,11 +23,19 @@ async function anamToken(body: unknown) {
 }
 
 export async function POST(req: Request) {
-  const { scenarioId } = await req.json();
+  const { scenarioId, callBrief, mode } = (await req.json()) as { scenarioId: string; callBrief?: string; mode?: string };
   const scenario = getScenario(scenarioId);
   if (!scenario?.live) return NextResponse.json({ error: "Scenario not available" }, { status: 400 });
 
-  const agentId = process.env[scenario.agentEnvVar];
+  // One agent can serve every scenario: the per-scenario ID wins, else the bank/default one.
+  const agentId =
+    process.env[scenario.agentEnvVar] || process.env.ELEVENLABS_AGENT_ID_BANK || process.env.ELEVENLABS_AGENT_ID;
+  // ElevenLabs dynamic variables: the agent prompt must reference {{call_brief}} (and may use {{scenario}}, {{call_mode}}).
+  const dynamicVariables = {
+    call_brief: callBrief || `[SCAMSENSE CALL BRIEF]\nscenario: ${scenario.id}\nmode: scam\n[END BRIEF]`,
+    scenario: scenario.id,
+    call_mode: mode === "genuine" ? "genuine" : "scam",
+  };
   const { ELEVENLABS_API_KEY, ANAM_API_KEY, ANAM_AVATAR_ID } = process.env;
   // Per-scenario persona (ANAM_PERSONA_ID_BANK) falls back to ANAM_PERSONA_ID.
   // ANAM_PERSONA_IDS = comma list of caller personas; one is picked at random per call.
@@ -46,14 +54,19 @@ export async function POST(req: Request) {
   if (personaId) {
     const attempts: unknown[] = [];
     // If we know the agent ID, pass it explicitly (Anam mints the signed URL itself)...
-    if (agentId && !pool.length) attempts.push({ personaConfig: { personaId }, environment: { elevenLabsAgentSettings: { agentId } } });
+    if (agentId && !pool.length)
+      attempts.push({ personaConfig: { personaId }, environment: { elevenLabsAgentSettings: { agentId, dynamicVariables } } });
     // ...otherwise / if rejected, rely on the persona's own Lab configuration.
     attempts.push({ personaConfig: { personaId } });
 
     let last = { status: 0, text: "" };
     for (const body of attempts) {
       const r = await anamToken(body);
-      if (r.ok) return NextResponse.json({ sessionToken: JSON.parse(r.text).sessionToken });
+      if (r.ok)
+        return NextResponse.json({
+          sessionToken: JSON.parse(r.text).sessionToken,
+          briefVia: (body as { environment?: unknown }).environment ? "dynamic_variables" : "none",
+        });
       console.error("[session] Anam rejected", JSON.stringify(body), r.status, r.text);
       last = r;
     }
@@ -77,8 +90,8 @@ export async function POST(req: Request) {
 
   const r = await anamToken({
     personaConfig: { avatarId: ANAM_AVATAR_ID, avatarModel: process.env.ANAM_AVATAR_MODEL || "cara-4.1-express" },
-    environment: { elevenLabsAgentSettings: { signedUrl, agentId } },
+    environment: { elevenLabsAgentSettings: { signedUrl, agentId, dynamicVariables } },
   });
   if (!r.ok) return NextResponse.json({ error: `Anam: ${r.status} ${r.text}` }, { status: 502 });
-  return NextResponse.json({ sessionToken: JSON.parse(r.text).sessionToken });
+  return NextResponse.json({ sessionToken: JSON.parse(r.text).sessionToken, briefVia: "dynamic_variables" });
 }

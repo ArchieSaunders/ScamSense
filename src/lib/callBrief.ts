@@ -88,13 +88,7 @@ export function saveDebrief(d: DebriefSettings) {
 
 /** Message that flips the agent into REVIEW MODE as the configured debriefer. */
 export function buildReviewMessage(d: DebriefSettings, flagsUsed: string[] = []) {
-  const len =
-    d.length === "short"
-      ? "in under 4 short sentences: say this was a simulated scam, name the 2 main tactics you used (quote yourself), and the one thing I should have done"
-      : "in about 6-8 sentences: say this was a simulated scam, walk through each tactic you used with quotes, what I did well, what I missed, and what to do in a real call";
-  return `[SIMULATION OVER] debriefer_name: ${d.name}. tone: ${d.tone}. Drop the caller role now. Introduce yourself as ${d.name}, the ScamSense debriefer, and ${len}. ${
-    flagsUsed.length
-      ? ` Red flags you used in this call: ${flagsUsed.join("; ")}. Before revealing them, first ask me which red flags I noticed, then tell me which I caught and which I missed.`
-      : " First ask me which red flags I noticed."
-  } Then ask if I have any questions.`;
+  const len = d.length === "short" ? "keep each turn under 3 sentences" : "you can use up to 6 sentences per turn";
+  const used = flagsUsed.length ? flagsUsed.join("; ") : "work them out from the conversation";
+  return `[SIMULATION OVER] debriefer_name: ${d.name}. tone: ${d.tone}. length: ${len}. SECRET_FLAGS_USED (do NOT say these until step 3): ${used}. Follow REVIEW MODE steps exactly: 1) Drop the caller role, introduce yourself as ${d.name} and say it was a simulated scam. 2) Ask me to name the red flags I noticed, then STOP and wait for my answer. Give no hints, examples or advice before I answer or say I don't know. 3) Only then compare my answer with SECRET_FLAGS_USED: which I caught and which I missed, quoting what you said. 4) Then give the one best piece of advice for a real call.`;
 }
