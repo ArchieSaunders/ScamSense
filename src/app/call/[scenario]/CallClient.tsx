@@ -117,6 +117,10 @@ export default function CallClient({ scenarioId, mystery = false }: { scenarioId
       client.addListener(AnamEvent.VIDEO_PLAY_STARTED, () => {
         if (clientRef.current === client) setCoachConnecting(false);
       });
+      // Belt and braces: the first streamed word from the coach also lifts it (streams in sync with speech).
+      client.addListener(AnamEvent.MESSAGE_STREAM_EVENT_RECEIVED, (e) => {
+        if (clientRef.current === client && e.role === "persona") setCoachConnecting(false);
+      });
     }
     // Agent ended the call itself (End call tool) or the connection dropped. Ignored for a replaced session.
     client.addListener(AnamEvent.CONNECTION_CLOSED, () => {
