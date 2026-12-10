@@ -9,13 +9,14 @@ An educational scam-call simulator: a live **Anam** video avatar, powered by an 
 ```bash
 npm install
 cp .env.local.example .env.local   # fill in keys
-npm run dev                        # http://localhost:3000
+npm run dev                        # http://localhost:6969
 ```
 
 Use Chrome and a headset (so the agent doesn't hear itself).
 
 ## Setup checklist
 
+0. **Already have an Anam persona linked to ElevenLabs?** Just set `ANAM_API_KEY` + `ANAM_PERSONA_ID` (and ideally `ELEVENLABS_AGENT_ID_BANK`). Skip steps 1–2.
 1. **ElevenLabs agent:** follow [agent/bank-scammer-prompt.md](agent/bank-scammer-prompt.md). Set user input audio to **PCM 16000 Hz**. Put the agent ID in `ELEVENLABS_AGENT_ID_BANK`.
 2. **Anam:** create an API key and pick a **Cara 4.1 Express** avatar in the Anam Lab. Set `ANAM_API_KEY` and `ANAM_AVATAR_ID`.
 3. **Scoring:** set `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` (auto-detected). With no key, a keyword-based scorer is used so the demo never breaks. To use ElevenLabs' own post-call analysis instead, set `SCORING_PROVIDER=elevenlabs` and add the fields in [agent/analysis-fields.md](agent/analysis-fields.md).

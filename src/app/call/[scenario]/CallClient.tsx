@@ -15,6 +15,7 @@ export default function CallClient({ scenarioId }: { scenarioId: string }) {
 
   const clientRef = useRef<AnamClient | null>(null);
   const transcriptRef = useRef<TranscriptLine[]>([]);
+  const finishingRef = useRef(false);
   const [transcript, setTranscript] = useState<TranscriptLine[]>([]);
   const [status, setStatus] = useState<Status>("idle");
   const [error, setError] = useState("");
@@ -37,6 +38,7 @@ export default function CallClient({ scenarioId }: { scenarioId: string }) {
   if (!scenario) return <main className="p-10">Unknown scenario.</main>;
 
   async function answer() {
+    finishingRef.current = false;
     setStatus("connecting");
     setError("");
     try {
@@ -58,8 +60,9 @@ export default function CallClient({ scenarioId }: { scenarioId: string }) {
         setTranscript(lines);
       });
       client.addListener(AnamEvent.CONNECTION_ESTABLISHED, () => setStatus("live"));
+      // Fires when the agent ends the call itself (ElevenLabs "End call" tool) or the connection drops.
       client.addListener(AnamEvent.CONNECTION_CLOSED, () => {
-        setStatus((s) => (s === "live" ? "ending" : s));
+        if (transcriptRef.current.length > 0) void hangUp();
       });
       await client.streamToVideoElement("avatar-video");
       setStatus("live");
@@ -70,6 +73,8 @@ export default function CallClient({ scenarioId }: { scenarioId: string }) {
   }
 
   async function hangUp() {
+    if (finishingRef.current) return;
+    finishingRef.current = true;
     setStatus("ending");
     await clientRef.current?.stopStreaming().catch(() => {});
     const res = await fetch("/api/assess", {
