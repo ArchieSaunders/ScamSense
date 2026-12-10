@@ -68,6 +68,28 @@ export default function ResultsPage() {
   const g = grade(r.score);
   const userTurns = transcript.filter((l) => l.role === "user").length;
   const list = <T,>(x: T[] | undefined) => (Array.isArray(x) ? x : []);
+  const quizPending = userFlags === null && used.length > 0;
+
+  if (userTurns === 0) {
+    return (
+      <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col items-center justify-center gap-4 p-10 text-center">
+        <p className="text-4xl">🤐</p>
+        <h1 className="text-2xl font-semibold">You didn&apos;t say anything, so there&apos;s nothing to score yet</h1>
+        <p className="text-slate-400">
+          Hanging up on an unexpected caller is never wrong. To get a full assessment, stay on the line a little and try
+          challenging the caller.
+        </p>
+        <div className="flex flex-wrap justify-center gap-3">
+          <Link href={`/call/${scenarioId}`} className="rounded-full bg-blue-600 px-6 py-3 font-semibold hover:bg-blue-500">
+            Try again
+          </Link>
+          <Link href="/#scenarios" className="rounded-full border border-white/20 px-6 py-3">
+            Choose another scenario
+          </Link>
+        </div>
+      </main>
+    );
+  }
 
   return (
     <main className="mx-auto w-full max-w-5xl space-y-6 p-6 md:p-10">
@@ -107,7 +129,8 @@ export default function ResultsPage() {
         </section>
       )}
 
-      <header className={`${card} flex flex-col items-center gap-6 md:flex-row md:p-8`}>
+{!quizPending && (
+            <header className={`${card} flex flex-col items-center gap-6 md:flex-row md:p-8`}>
         <div
           className="flex h-40 w-40 shrink-0 items-center justify-center rounded-full"
           style={{ background: `conic-gradient(${ringColor} ${r.score * 3.6}deg, #1e293b 0deg)` }}
@@ -132,8 +155,9 @@ export default function ResultsPage() {
           )}
         </div>
       </header>
+      )}
 
-      {userFlags === null && used.length > 0 ? (
+      {quizPending ? (
         <FlagQuiz
           onDone={(picked) => {
             sessionStorage.setItem(USER_FLAGS_KEY, JSON.stringify({ sig: sigOf(sessionStorage.getItem("scamsense:last")), flags: picked }));
