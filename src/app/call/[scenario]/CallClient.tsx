@@ -7,23 +7,11 @@ import { useEffect, useRef, useState } from "react";
 import { getScenario } from "@/lib/scenarios";
 import type { TranscriptLine } from "@/lib/scoring/types";
 import RedFlags from "@/components/RedFlags";
+import ScenarioBrief from "@/components/ScenarioBrief";
+import { buildCallBrief, type CallMode } from "@/lib/callBrief";
+import { agentContextSummary, getOrCreateIdentity, type FakeIdentity, type ScenarioKey } from "@/lib/fakeIdentity";
 
 type Status = "idle" | "connecting" | "live" | "ending" | "error";
-
-type CallMode = "scam" | "genuine";
-
-/** Fictional details the user can "leak" in the call. The scorer flags any of these if read out. */
-const IDENTITY = {
-  name: "Alex Morgan",
-  sortCode: "20-45-88",
-  accountNumber: "41930276",
-  cardNumber: "4929 1180 2216 5530",
-  securityCode: "583 112",
-};
-
-/** Hidden instruction for the GENUINE MODE section of the agent prompt. Default (no context) = scam. */
-const GENUINE_CONTEXT =
-  "[GENUINE MODE] This is a legitimate call. Follow the GENUINE MODE section of your instructions for the rest of the call.";
 
 export default function CallClient({ scenarioId, mystery = false }: { scenarioId: string; mystery?: boolean }) {
   const scenario = getScenario(scenarioId);
@@ -32,6 +20,8 @@ export default function CallClient({ scenarioId, mystery = false }: { scenarioId
   const clientRef = useRef<AnamClient | null>(null);
   const transcriptRef = useRef<TranscriptLine[]>([]);
   const finishingRef = useRef(false);
+  // Fictional identity pack (shown in ScenarioBrief panel, stored in sessionStorage by fakeIdentity.ts).
+  const identityRef = useRef<FakeIdentity | null>(null);
   const reviewStartRef = useRef<number | null>(null); // transcript index where coach mode began
   const [transcript, setTranscript] = useState<TranscriptLine[]>([]);
   const [status, setStatus] = useState<Status>("idle");
@@ -88,7 +78,10 @@ export default function CallClient({ scenarioId, mystery = false }: { scenarioId
       });
       client.addListener(AnamEvent.CONNECTION_ESTABLISHED, () => {
         setStatus("live");
-        if (modeRef.current === "genuine") client.addContext(GENUINE_CONTEXT);
+        // Hidden brief: the app tells the agent the scenario, mode, difficulty and fictional identity.
+        const id = identityRef.current ?? getOrCreateIdentity(scenarioId as ScenarioKey);
+        identityRef.current = id;
+        client.addContext(buildCallBrief(scenario!, modeRef.current, agentContextSummary(id)));
       });
       // Fires when the agent ends the call itself (ElevenLabs "End call" tool) or the connection drops.
       client.addListener(AnamEvent.CONNECTION_CLOSED, () => {
@@ -122,7 +115,7 @@ export default function CallClient({ scenarioId, mystery = false }: { scenarioId
     const res = await fetch("/api/assess", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ scenarioId, transcript: scored, seconds, identity: IDENTITY }),
+      body: JSON.stringify({ scenarioId, transcript: scored, seconds, identity: identityRef.current }),
     });
     const result = await res.json();
     sessionStorage.setItem(
@@ -132,6 +125,7 @@ export default function CallClient({ scenarioId, mystery = false }: { scenarioId
         transcript: transcriptRef.current,
         result,
         seconds,
+        identity: identityRef.current,
         // Present only for mystery calls. Results page: show "You said X, it was Y" (correct = verdict === actual).
         ...(mystery && verdict
           ? { mystery: { actual: modeRef.current, verdict, correct: verdict === modeRef.current } }
@@ -245,10 +239,13 @@ export default function CallClient({ scenarioId, mystery = false }: { scenarioId
 
         {/* Transcript */}
         <aside className="flex max-h-[75vh] flex-col rounded-3xl border border-white/10 bg-slate-900/60">
-          <div className="border-b border-white/10 px-5 py-3 text-xs text-slate-400">
-            <p className="mb-1 font-semibold uppercase tracking-wider">Your fictional details</p>
-            <p>{IDENTITY.name} · Sort code {IDENTITY.sortCode} · Acc {IDENTITY.accountNumber}</p>
-            <p>Card {IDENTITY.cardNumber} · Code just texted to you: <span className="font-mono text-slate-200">{IDENTITY.securityCode}</span></p>
+          <div className="max-h-[40vh] overflow-y-auto border-b border-white/10 p-3">
+            <ScenarioBrief
+              scenario={scenarioId as ScenarioKey}
+              variant="panel"
+              defaultOpen={status !== "live"}
+              onIdentity={(id) => (identityRef.current = id)}
+            />
           </div>
           <h2 className="border-b border-white/10 px-5 py-3 text-sm font-semibold uppercase tracking-wider text-slate-400">
             Live transcript
