@@ -112,6 +112,12 @@ export default function CallClient({ scenarioId, mystery = false }: { scenarioId
       // Backup only: if the session couldn't carry dynamic variables, try a contextual update.
       if (backupBrief && body.briefVia !== "dynamic_variables") client.addContext(backupBrief);
     });
+    // Lift the "Connecting you to your coach…" overlay the moment the coach's video starts, so face and voice line up.
+    if (isReview) {
+      client.addListener(AnamEvent.VIDEO_PLAY_STARTED, () => {
+        if (clientRef.current === client) setCoachConnecting(false);
+      });
+    }
     // Agent ended the call itself (End call tool) or the connection dropped. Ignored for a replaced session.
     client.addListener(AnamEvent.CONNECTION_CLOSED, () => {
       if (clientRef.current !== client) return;
