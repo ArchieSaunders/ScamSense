@@ -5,6 +5,11 @@ import { useEffect, useState } from "react";
 import { getScenario } from "@/lib/scenarios";
 import type { Assessment, TranscriptLine } from "@/lib/scoring/types";
 import RedFlagsSummary from "@/components/RedFlagsSummary";
+import { FLAG_META, detectFlags, loadRedFlags, type FlagType } from "@/lib/redflags/flags";
+
+const USER_FLAGS_KEY = "scamsense:userFlags";
+const ALL_FLAGS = Object.keys(FLAG_META) as FlagType[];
+const sigOf = (raw: string | null) => String(raw?.length ?? 0) + (raw ?? "").slice(-40);
 
 interface Last {
   scenarioId: string;
@@ -25,11 +30,23 @@ const card = "rounded-3xl border border-white/10 bg-slate-900/60 p-6";
 
 export default function ResultsPage() {
   const [data, setData] = useState<Last | null>(null);
+  const [used, setUsed] = useState<FlagType[]>([]);
+  const [userFlags, setUserFlags] = useState<FlagType[] | null>(null);
   useEffect(() => {
     try {
       const raw = sessionStorage.getItem("scamsense:last");
+      const last: Last | null = raw ? JSON.parse(raw) : null;
       // eslint-disable-next-line react-hooks/set-state-in-effect
-      if (raw) setData(JSON.parse(raw));
+      setData(last);
+      // Flags the caller actually used: the live log, else keyword-detect on the caller's lines.
+      let types = Array.from(new Set(loadRedFlags().map((f) => f.type)));
+      if (!types.length && last?.transcript)
+        types = Array.from(new Set(last.transcript.filter((l) => l.role !== "user").flatMap((l) => detectFlags(l.content))));
+      setUsed(types);
+      // Answers are tied to this result, so a new call asks again. A plain string[] (e.g. written by the debrief) is accepted too.
+      const uf = JSON.parse(sessionStorage.getItem(USER_FLAGS_KEY) || "null");
+      if (Array.isArray(uf)) setUserFlags(uf);
+      else if (uf && uf.sig === sigOf(raw)) setUserFlags(uf.flags);
     } catch {
       /* ignore bad storage */
     }
@@ -115,6 +132,17 @@ export default function ResultsPage() {
           )}
         </div>
       </header>
+
+      {userFlags === null && used.length > 0 ? (
+        <FlagQuiz
+          onDone={(picked) => {
+            sessionStorage.setItem(USER_FLAGS_KEY, JSON.stringify({ sig: sigOf(sessionStorage.getItem("scamsense:last")), flags: picked }));
+            setUserFlags(picked);
+          }}
+        />
+      ) : (
+      <>
+      {used.length > 0 && userFlags && <FlagResults used={used} picked={userFlags} />}
 
       <section className="rounded-3xl border border-red-500/30 bg-red-500/5 p-6">
         <h2 className="text-sm uppercase tracking-widest text-red-300">Biggest mistake</h2>
@@ -202,6 +230,9 @@ export default function ResultsPage() {
         </details>
       )}
 
+      </>
+      )}
+
       <div className="flex flex-wrap gap-3">
         <Link href={`/call/${scenarioId}`} className="rounded-full bg-blue-600 px-6 py-3 font-semibold hover:bg-blue-500">
           Try again
@@ -215,6 +246,107 @@ export default function ResultsPage() {
         actually said during the call. ScamSense is a training tool and does not guarantee fraud prevention.
       </p>
     </main>
+  );
+}
+
+function FlagQuiz({ onDone }: { onDone: (picked: FlagType[]) => void }) {
+  const [picked, setPicked] = useState<FlagType[]>([]);
+  const [text, setText] = useState("");
+  const toggle = (t: FlagType) => setPicked((p) => (p.includes(t) ? p.filter((x) => x !== t) : [...p, t]));
+  return (
+    <section className="rounded-3xl border border-blue-500/40 bg-blue-500/5 p-6">
+      <h2 className="text-lg font-semibold">🚩 Before your feedback: which red flags did you spot?</h2>
+      <p className="mt-1 text-sm text-slate-400">Tick every warning sign the caller used. Careful, false alarms count against you.</p>
+      <div className="mt-4 grid gap-2 sm:grid-cols-2">
+        {ALL_FLAGS.map((t) => (
+          <label
+            key={t}
+            className={`flex cursor-pointer items-center gap-3 rounded-xl border p-3 text-sm transition ${picked.includes(t) ? "border-blue-400 bg-blue-500/15" : "border-white/10 hover:border-white/30"}`}
+          >
+            <input type="checkbox" className="accent-blue-500" checked={picked.includes(t)} onChange={() => toggle(t)} />
+            <span>
+              {FLAG_META[t].emoji} {FLAG_META[t].label}
+            </span>
+          </label>
+        ))}
+      </div>
+      <input
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        placeholder="Anything else you noticed? (optional)"
+        className="mt-3 w-full rounded-xl border border-white/10 bg-slate-950 px-3 py-2 text-sm"
+      />
+      <button
+        onClick={() => {
+          // Free text can also name flags ("he kept rushing me" → urgency).
+          const extra = text
+            .toLowerCase()
+            .split(/[,.;\n]| and /)
+            .flatMap((w) => {
+              const hit = ALL_FLAGS.find((t) => w.includes(FLAG_META[t].label.toLowerCase()) || w.includes(t.replace(/_/g, " ")));
+              const kw = /(rush|hurry|pressur|urgent|quick)/.test(w) ? "urgency" : /(pretend|claim|bank|hmrc|impersonat)/.test(w) ? "impersonation"
+                : /(code|pin|password|details|card)/.test(w) ? "asks_for_info" : /(transfer|safe account|move.*money)/.test(w) ? "money_transfer"
+                : /(threat|arrest|frozen|scare)/.test(w) ? "threat" : /(secret|don.?t tell)/.test(w) ? "secrecy"
+                : /(too good|return|profit)/.test(w) ? "too_good_to_be_true" : /(gift|crypto|voucher|bitcoin)/.test(w) ? "unusual_payment" : null;
+              return [hit, kw].filter(Boolean) as FlagType[];
+            });
+          onDone(Array.from(new Set([...picked, ...extra])));
+        }}
+        className="mt-4 rounded-full bg-blue-600 px-6 py-3 font-semibold hover:bg-blue-500"
+      >
+        Show my results
+      </button>
+    </section>
+  );
+}
+
+function FlagResults({ used, picked }: { used: FlagType[]; picked: FlagType[] }) {
+  const caught = used.filter((t) => picked.includes(t));
+  const missed = used.filter((t) => !picked.includes(t));
+  const falseAlarms = picked.filter((t) => !used.includes(t));
+  const pct = Math.round((caught.length / used.length) * 100);
+  const Chip = ({ t, cls }: { t: FlagType; cls: string }) => (
+    <span className={`rounded-full px-3 py-1 text-sm ${cls}`}>
+      {FLAG_META[t].emoji} {FLAG_META[t].label}
+    </span>
+  );
+  return (
+    <section className="rounded-3xl border border-white/10 bg-slate-900/60 p-6">
+      <div className="flex items-baseline justify-between">
+        <h2 className="text-lg font-semibold">Red-flag spotting</h2>
+        <span className={`text-2xl font-bold tabular-nums ${pct >= 75 ? "text-emerald-400" : pct >= 50 ? "text-amber-400" : "text-red-400"}`}>
+          {caught.length}/{used.length}
+        </span>
+      </div>
+      <div className="mt-2 h-2 rounded-full bg-slate-800">
+        <div className={`h-2 rounded-full ${tone(pct)}`} style={{ width: `${pct}%` }} />
+      </div>
+      <div className="mt-4 space-y-3 text-sm">
+        {caught.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="w-24 text-slate-400">Caught</span>
+            {caught.map((t) => <Chip key={t} t={t} cls="bg-emerald-500/15 text-emerald-300" />)}
+          </div>
+        )}
+        {missed.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="w-24 text-slate-400">Missed</span>
+            {missed.map((t) => <Chip key={t} t={t} cls="bg-red-500/15 text-red-300" />)}
+          </div>
+        )}
+        {falseAlarms.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="w-24 text-slate-400">False alarms</span>
+            {falseAlarms.map((t) => <Chip key={t} t={t} cls="bg-slate-500/20 text-slate-300" />)}
+          </div>
+        )}
+      </div>
+      {missed.length > 0 && (
+        <ul className="mt-4 list-disc space-y-1 pl-5 text-sm text-slate-300">
+          {missed.map((t) => <li key={t}>{FLAG_META[t].tip}</li>)}
+        </ul>
+      )}
+    </section>
   );
 }
 
