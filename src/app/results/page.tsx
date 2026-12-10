@@ -30,7 +30,13 @@ function flagsFromText(text: string): FlagType[] {
 }
 
 /** Overall /100: call handling scaled to 80 + red-flag spotting out of 20 (false alarms cost half a catch). */
-function combine(base: number, used: FlagType[], picked: FlagType[] | null, critical: boolean) {
+function combine(base: number, used: FlagType[], picked: FlagType[] | null, critical: boolean, genuine = false) {
+  if (genuine && picked) {
+    // Nothing to spot: full marks for no false alarms, 5 points off per false alarm.
+    const spot = Math.max(0, 20 - 5 * picked.length);
+    const call = Math.round(base * 0.8);
+    return { total: critical ? Math.min(call + spot, 40) : call + spot, call, spot: spot as number | null };
+  }
   if (!used.length || !picked) return { total: base, call: base, spot: null as number | null };
   const caught = used.filter((t) => picked.includes(t)).length;
   const fa = picked.filter((t) => !used.includes(t)).length;
@@ -75,6 +81,11 @@ export default function ResultsPage() {
       let types = Array.from(new Set(loadRedFlags().map((f) => f.type)));
       if (!types.length && last?.transcript)
         types = Array.from(new Set(last.transcript.filter((l) => l.role !== "user").flatMap((l) => detectFlags(l.content))));
+      // A genuine mystery call has no scam flags: the opening line's "calling from your bank" is not a red flag here.
+      if (last?.mystery?.actual === "genuine") {
+        types = [];
+        sessionStorage.removeItem("scamsense:redflags");
+      }
       setUsed(types);
       // Answers are tied to this result, so a new call asks again. A plain string[] (e.g. written by the debrief) is accepted too.
       // Spoken answers from the separate review-coach session.
@@ -105,17 +116,35 @@ export default function ResultsPage() {
   const scenario = getScenario(scenarioId);
   const genuine = mystery?.actual === "genuine";
   const allPicked = userFlags ? Array.from(new Set([...userFlags, ...spoken])) : null;
-  const sc = combine(r.score, used, allPicked, Array.isArray(r.critical_failures) && r.critical_failures.length > 0);
+  const sc = combine(r.score, used, allPicked, Array.isArray(r.critical_failures) && r.critical_failures.length > 0, genuine);
   const total = sc.total;
   const ringColor = total >= 75 ? "#10b981" : total >= 50 ? "#f59e0b" : "#ef4444";
   const g = grade(total);
   const userTurns = transcript.filter((l) => l.role === "user").length;
   const list = <T,>(x: T[] | undefined) => (Array.isArray(x) ? x : []);
-  const quizPending = userFlags === null && used.length > 0;
+  const quizPending = userFlags === null && (used.length > 0 || genuine);
+  const tryHref = `/call/${scenarioId}${mystery ? "?mystery=1" : ""}`;
+
+  const mysteryBanner = mystery && (
+        <section
+          className={`rounded-3xl border p-6 ${mystery.correct ? "border-emerald-500/40 bg-emerald-500/10" : "border-red-500/40 bg-red-500/10"}`}
+        >
+          <p className="text-sm uppercase tracking-widest text-slate-400">Mystery call</p>
+          <h1 className="mt-1 text-2xl font-semibold">
+            {mystery.correct
+              ? `✅ Correct, it was ${mystery.actual === "scam" ? "a scam" : "a genuine bank call"}`
+              : mystery.actual === "scam"
+                ? "❌ That was actually a scam"
+                : "❌ That was actually a genuine bank call"}
+          </h1>
+          <p className="mt-1 text-slate-300">You said: {mystery.verdict === "scam" ? "Scam" : "Genuine bank"}</p>
+        </section>
+      );
 
   if (userTurns === 0) {
     return (
       <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col items-center justify-center gap-4 p-10 text-center">
+        {mysteryBanner}
         <p className="text-4xl">🤐</p>
         <h1 className="text-2xl font-semibold">You didn&apos;t say anything, so there&apos;s nothing to score yet</h1>
         <p className="text-slate-400">
@@ -123,7 +152,7 @@ export default function ResultsPage() {
           challenging the caller.
         </p>
         <div className="flex flex-wrap justify-center gap-3">
-          <Link href={`/call/${scenarioId}`} className="rounded-full bg-blue-600 px-6 py-3 font-semibold hover:bg-blue-500">
+          <Link href={tryHref} className="rounded-full bg-blue-600 px-6 py-3 font-semibold hover:bg-blue-500">
             Try again
           </Link>
           <Link href="/#scenarios" className="rounded-full border border-white/20 px-6 py-3">
@@ -140,21 +169,7 @@ export default function ResultsPage() {
         Educational simulation · {mystery ? "mystery call" : scenarioId === "investment" ? "fictional investment firm" : scenarioId === "hmrc" ? "impersonated tax office" : "fictional bank"} · no real details were collected
       </p>
 
-      {mystery && (
-        <section
-          className={`rounded-3xl border p-6 ${mystery.correct ? "border-emerald-500/40 bg-emerald-500/10" : "border-red-500/40 bg-red-500/10"}`}
-        >
-          <p className="text-sm uppercase tracking-widest text-slate-400">Mystery call</p>
-          <h1 className="mt-1 text-2xl font-semibold">
-            {mystery.correct
-              ? `✅ Correct, it was ${mystery.actual === "scam" ? "a scam" : "a genuine bank call"}`
-              : mystery.actual === "scam"
-                ? "❌ That was actually a scam"
-                : "❌ That was actually a genuine bank call"}
-          </h1>
-          <p className="mt-1 text-slate-300">You said: {mystery.verdict === "scam" ? "Scam" : "Genuine bank"}</p>
-        </section>
-      )}
+      {mysteryBanner}
 
       {genuine && (
         <section className={card}>
@@ -215,7 +230,7 @@ export default function ResultsPage() {
         />
       ) : (
       <>
-      {used.length > 0 && userFlags && <FlagResults used={used} picked={allPicked ?? userFlags} />}
+      {(used.length > 0 || genuine) && userFlags && <FlagResults used={used} picked={allPicked ?? userFlags} />}
 
       <section className="rounded-3xl border border-red-500/30 bg-red-500/5 p-6">
         <h2 className="text-sm uppercase tracking-widest text-red-300">Biggest mistake</h2>
@@ -307,7 +322,7 @@ export default function ResultsPage() {
       )}
 
       <div className="flex flex-wrap gap-3">
-        <Link href={`/call/${scenarioId}`} className="rounded-full bg-blue-600 px-6 py-3 font-semibold hover:bg-blue-500">
+        <Link href={tryHref} className="rounded-full bg-blue-600 px-6 py-3 font-semibold hover:bg-blue-500">
           Try again
         </Link>
         <Link href="/#scenarios" className="rounded-full border border-white/20 px-6 py-3">
@@ -374,7 +389,7 @@ function FlagResults({ used, picked }: { used: FlagType[]; picked: FlagType[] })
   const caught = used.filter((t) => picked.includes(t));
   const missed = used.filter((t) => !picked.includes(t));
   const falseAlarms = picked.filter((t) => !used.includes(t));
-  const pct = Math.round((caught.length / used.length) * 100);
+  const pct = used.length ? Math.round((caught.length / used.length) * 100) : falseAlarms.length ? Math.max(0, 100 - 25 * falseAlarms.length) : 100;
   const Chip = ({ t, cls }: { t: FlagType; cls: string }) => (
     <span className={`rounded-full px-3 py-1 text-sm ${cls}`}>
       {FLAG_META[t].emoji} {FLAG_META[t].label}
@@ -385,7 +400,7 @@ function FlagResults({ used, picked }: { used: FlagType[]; picked: FlagType[] })
       <div className="flex items-baseline justify-between">
         <h2 className="text-lg font-semibold">Red-flag spotting</h2>
         <span className={`text-2xl font-bold tabular-nums ${pct >= 75 ? "text-emerald-400" : pct >= 50 ? "text-amber-400" : "text-red-400"}`}>
-          {caught.length}/{used.length}
+          {used.length ? `${caught.length}/${used.length}` : falseAlarms.length ? `${falseAlarms.length} false alarm${falseAlarms.length > 1 ? "s" : ""}` : "✅ None to spot"}
         </span>
       </div>
       <div className="mt-2 h-2 rounded-full bg-slate-800">
