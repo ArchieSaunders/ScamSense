@@ -8,6 +8,7 @@ import { getScenario } from "@/lib/scenarios";
 import type { Assessment, TranscriptLine } from "@/lib/scoring/types";
 import { scoreHeuristically } from "@/lib/scoring/heuristic";
 import RedFlags from "@/components/RedFlags";
+import type { RedFlag } from "@/lib/redflags/flags";
 import ScenarioBrief from "@/components/ScenarioBrief";
 import {
   buildCallBrief,
@@ -38,6 +39,8 @@ export default function CallClient({ scenarioId, mystery = false }: { scenarioId
   const [seconds, setSeconds] = useState(0);
   const [muted, setMuted] = useState(false);
   const [reviewMode, setReviewMode] = useState(false);
+  const [coachConnecting, setCoachConnecting] = useState(false);
+  const flagsRef = useRef<RedFlag[]>([]); // collected silently, used for the debrief + results
   const [debrief, setDebrief] = useState<DebriefSettings>(DEFAULT_DEBRIEF);
   const [showDebriefSettings, setShowDebriefSettings] = useState(false);
   useEffect(() => {
@@ -95,6 +98,9 @@ export default function CallClient({ scenarioId, mystery = false }: { scenarioId
           .map((m) => ({ role: m.role === "user" ? "user" : "persona", content: m.content }) as TranscriptLine);
         transcriptRef.current = lines;
         setTranscript(lines);
+        // Coach has started talking after the debrief request → hide the "connecting" screen.
+        const rs = reviewStartRef.current;
+        if (rs !== null && lines.slice(rs).some((l) => l.role === "persona")) setCoachConnecting(false);
       });
       client.addListener(AnamEvent.CONNECTION_ESTABLISHED, () => {
         setStatus("live");
@@ -120,6 +126,8 @@ export default function CallClient({ scenarioId, mystery = false }: { scenarioId
   async function hangUp() {
     if (finishingRef.current) return;
     finishingRef.current = true;
+    setCoachConnecting(false);
+    if (!mystery) setStatus("ending"); // show "Getting your results…" straight away
     await clientRef.current?.stopStreaming().catch(() => {});
     if (mystery) {
       setAwaitingVerdict(true);
@@ -170,10 +178,32 @@ export default function CallClient({ scenarioId, mystery = false }: { scenarioId
   function startReview() {
     const c = clientRef.current;
     if (!c || reviewMode) return;
-    c.sendUserMessage(buildReviewMessage(debrief));
     reviewStartRef.current = transcriptRef.current.length;
     setReviewMode(true);
+    setCoachConnecting(true);
+    const flags = [...new Set(flagsRef.current.map((f) => (f.quote ? `${f.label} ("${f.quote}")` : f.label)))];
+    // Stop the scammer mid-sentence first, otherwise the request can be ignored while it talks.
+    try {
+      c.interruptPersona();
+    } catch {}
+    setTimeout(() => {
+      try {
+        c.sendUserMessage(buildReviewMessage(debrief, flags));
+      } catch (e) {
+        console.error("[call] debrief message failed", e);
+      }
+    }, 400);
+    // If the coach hasn't spoken within 12s, don't leave the user stuck: go to the results.
+    setTimeout(() => {
+      const rs = reviewStartRef.current;
+      if (rs !== null && !transcriptRef.current.slice(rs).some((l) => l.role === "persona")) {
+        console.warn("[call] coach did not respond; going to results");
+        reviewStartRef.current = transcriptRef.current.length;
+        void hangUp();
+      }
+    }, 12000);
   }
+
 
   function toggleMute() {
     const c = clientRef.current;
@@ -195,7 +225,14 @@ export default function CallClient({ scenarioId, mystery = false }: { scenarioId
         {/* Avatar */}
         <section className="relative min-h-[460px] overflow-hidden rounded-3xl border border-white/10 bg-slate-900/60 lg:min-h-0">
           <video id="avatar-video" autoPlay playsInline className="absolute inset-0 h-full w-full object-cover lg:static lg:max-h-[70vh]" />
-          {status !== "live" && (
+          {status === "ending" && (
+            <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-4 bg-slate-950/90 backdrop-blur">
+              <div className="h-12 w-12 animate-spin rounded-full border-4 border-blue-400 border-t-transparent" />
+              <p className="text-lg font-semibold">Getting your results…</p>
+              <p className="text-sm text-slate-400">Analysing what you said and the tactics used.</p>
+            </div>
+          )}
+          {status !== "live" && status !== "ending" && (
             <div className="absolute inset-0 flex flex-col items-center justify-center gap-6 bg-slate-950/80 backdrop-blur">
               <div className="relative">
                 <span className="absolute inset-0 animate-ping rounded-full bg-emerald-500/30" />
@@ -247,7 +284,6 @@ export default function CallClient({ scenarioId, mystery = false }: { scenarioId
                 </div>
               )}
               {status === "connecting" && <p className="text-slate-300">Connecting…</p>}
-              {status === "ending" && <p className="text-slate-300">Analysing your call…</p>}
               {status === "error" && (
                 <div className="max-w-md text-center">
                   <p className="text-red-400">{error}</p>
@@ -256,7 +292,19 @@ export default function CallClient({ scenarioId, mystery = false }: { scenarioId
               )}
             </div>
           )}
-          {status === "live" && !mystery && <RedFlags client={client} transcript={transcript} seconds={seconds} />}
+          {/* Red flags are collected silently (not shown) and used in the debrief + results. */}
+          {status === "live" && (
+            <div className="hidden" aria-hidden>
+              <RedFlags client={client} transcript={transcript} seconds={seconds} onChange={(f) => (flagsRef.current = f)} />
+            </div>
+          )}
+          {status === "live" && coachConnecting && (
+            <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-4 bg-slate-950/85 backdrop-blur">
+              <div className="h-12 w-12 animate-spin rounded-full border-4 border-amber-400 border-t-transparent" />
+              <p className="text-lg font-semibold">Connecting you to your coach {debrief.name}…</p>
+              <p className="text-sm text-slate-400">The caller is dropping the act.</p>
+            </div>
+          )}
           {awaitingVerdict && (
             <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-6 bg-slate-950/90 backdrop-blur">
               <p className="text-sm uppercase tracking-widest text-slate-400">Mystery call · your verdict</p>
