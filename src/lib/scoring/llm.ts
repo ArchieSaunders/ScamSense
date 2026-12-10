@@ -5,6 +5,7 @@ import { finalise, type Assessment, type TranscriptLine } from "./types";
 export async function scoreWithAnthropic(scenario: Scenario, transcript: TranscriptLine[]): Promise<Assessment> {
   const res = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
+    signal: AbortSignal.timeout(20000), // fall back to the keyword scorer rather than hang the demo
     headers: {
       "content-type": "application/json",
       "x-api-key": process.env.ANTHROPIC_API_KEY!,
@@ -25,6 +26,7 @@ export async function scoreWithAnthropic(scenario: Scenario, transcript: Transcr
 export async function scoreWithOpenAI(scenario: Scenario, transcript: TranscriptLine[]): Promise<Assessment> {
   const res = await fetch("https://api.openai.com/v1/chat/completions", {
     method: "POST",
+    signal: AbortSignal.timeout(20000), // fall back to the keyword scorer rather than hang the demo
     headers: {
       "content-type": "application/json",
       authorization: `Bearer ${process.env.OPENAI_API_KEY}`,
