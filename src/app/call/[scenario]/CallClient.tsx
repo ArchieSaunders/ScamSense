@@ -1,0 +1,175 @@
+"use client";
+
+import { AnamEvent, createClient } from "@anam-ai/js-sdk";
+import type { AnamClient } from "@anam-ai/js-sdk";
+import { useRouter } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
+import { getScenario } from "@/lib/scenarios";
+import type { TranscriptLine } from "@/lib/scoring/types";
+
+type Status = "idle" | "connecting" | "live" | "ending" | "error";
+
+export default function CallClient({ scenarioId }: { scenarioId: string }) {
+  const scenario = getScenario(scenarioId);
+  const router = useRouter();
+
+  const clientRef = useRef<AnamClient | null>(null);
+  const transcriptRef = useRef<TranscriptLine[]>([]);
+  const [transcript, setTranscript] = useState<TranscriptLine[]>([]);
+  const [status, setStatus] = useState<Status>("idle");
+  const [error, setError] = useState("");
+  const [seconds, setSeconds] = useState(0);
+  const [muted, setMuted] = useState(false);
+  const scrollRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (status !== "live") return;
+    const t = setInterval(() => setSeconds((s) => s + 1), 1000);
+    return () => clearInterval(t);
+  }, [status]);
+
+  useEffect(() => {
+    scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
+  }, [transcript]);
+
+  useEffect(() => () => void clientRef.current?.stopStreaming(), []);
+
+  if (!scenario) return <main className="p-10">Unknown scenario.</main>;
+
+  async function answer() {
+    setStatus("connecting");
+    setError("");
+    try {
+      const res = await fetch("/api/session", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ scenarioId }),
+      });
+      const body = await res.json();
+      if (!res.ok) throw new Error(body.error || "Could not start session");
+
+      const client = createClient(body.sessionToken);
+      clientRef.current = client;
+      client.addListener(AnamEvent.MESSAGE_HISTORY_UPDATED, (messages) => {
+        const lines = messages
+          .filter((m) => m.content.trim())
+          .map((m) => ({ role: m.role === "user" ? "user" : "persona", content: m.content }) as TranscriptLine);
+        transcriptRef.current = lines;
+        setTranscript(lines);
+      });
+      client.addListener(AnamEvent.CONNECTION_ESTABLISHED, () => setStatus("live"));
+      client.addListener(AnamEvent.CONNECTION_CLOSED, () => {
+        setStatus((s) => (s === "live" ? "ending" : s));
+      });
+      await client.streamToVideoElement("avatar-video");
+      setStatus("live");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+      setStatus("error");
+    }
+  }
+
+  async function hangUp() {
+    setStatus("ending");
+    await clientRef.current?.stopStreaming().catch(() => {});
+    const res = await fetch("/api/assess", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ scenarioId, transcript: transcriptRef.current }),
+    });
+    const result = await res.json();
+    sessionStorage.setItem(
+      "scamsense:last",
+      JSON.stringify({ scenarioId, transcript: transcriptRef.current, result, seconds }),
+    );
+    router.push("/results");
+  }
+
+  function toggleMute() {
+    const c = clientRef.current;
+    if (!c) return;
+    if (muted) c.unmuteInputAudio();
+    else c.muteInputAudio();
+    setMuted(!muted);
+  }
+
+  const mmss = `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
+
+  return (
+    <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-4 p-6">
+      <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-2 text-center text-sm text-amber-200">
+        Educational simulation. The caller is an AI. This is not a real bank. Never share real details.
+      </div>
+
+      <div className="grid flex-1 gap-6 lg:grid-cols-[1fr_380px]">
+        {/* Avatar */}
+        <section className="relative overflow-hidden rounded-3xl border border-white/10 bg-slate-900/60">
+          <video id="avatar-video" autoPlay playsInline className="h-full max-h-[70vh] w-full object-cover" />
+          {status !== "live" && (
+            <div className="absolute inset-0 flex flex-col items-center justify-center gap-6 bg-slate-950/80 backdrop-blur">
+              <div className="relative">
+                <span className="absolute inset-0 animate-ping rounded-full bg-emerald-500/30" />
+                <div className="relative flex h-24 w-24 items-center justify-center rounded-full bg-emerald-600 text-4xl">📞</div>
+              </div>
+              <div className="text-center">
+                <p className="text-sm uppercase tracking-widest text-slate-400">Incoming call</p>
+                <p className="mt-1 text-xl font-semibold">{scenario.caller}</p>
+              </div>
+              {status === "idle" && (
+                <button onClick={answer} className="rounded-full bg-emerald-500 px-8 py-3 font-semibold text-slate-950 hover:bg-emerald-400">
+                  Answer call
+                </button>
+              )}
+              {status === "connecting" && <p className="text-slate-300">Connecting…</p>}
+              {status === "ending" && <p className="text-slate-300">Analysing your call…</p>}
+              {status === "error" && (
+                <div className="max-w-md text-center">
+                  <p className="text-red-400">{error}</p>
+                  <button onClick={answer} className="mt-3 rounded-full border border-white/20 px-6 py-2">Retry</button>
+                </div>
+              )}
+            </div>
+          )}
+          {status === "live" && (
+            <div className="absolute left-4 top-4 flex items-center gap-2 rounded-full bg-black/50 px-3 py-1 text-sm">
+              <span className="h-2 w-2 animate-pulse rounded-full bg-red-500" /> {mmss}
+            </div>
+          )}
+          <div className="absolute inset-x-0 bottom-0 flex justify-center gap-4 p-5">
+            {status === "live" && (
+              <>
+                <button onClick={toggleMute} className="rounded-full bg-white/10 px-5 py-3 backdrop-blur hover:bg-white/20">
+                  {muted ? "Unmute" : "Mute"}
+                </button>
+                <button onClick={hangUp} className="rounded-full bg-red-600 px-8 py-3 font-semibold hover:bg-red-500">
+                  Hang up
+                </button>
+              </>
+            )}
+          </div>
+        </section>
+
+        {/* Transcript */}
+        <aside className="flex max-h-[75vh] flex-col rounded-3xl border border-white/10 bg-slate-900/60">
+          <h2 className="border-b border-white/10 px-5 py-3 text-sm font-semibold uppercase tracking-wider text-slate-400">
+            Live transcript
+          </h2>
+          <div ref={scrollRef} className="flex-1 space-y-3 overflow-y-auto p-5">
+            {transcript.length === 0 && <p className="text-sm text-slate-500">The conversation will appear here.</p>}
+            {transcript.map((l, i) => (
+              <div key={i} className={l.role === "user" ? "text-right" : ""}>
+                <span
+                  className={`inline-block max-w-[90%] rounded-2xl px-4 py-2 text-sm ${
+                    l.role === "user" ? "bg-blue-600/80" : "bg-white/10"
+                  }`}
+                >
+                  {l.content}
+                </span>
+              </div>
+            ))}
+          </div>
+        </aside>
+      </div>
+    </main>
+  );
+}

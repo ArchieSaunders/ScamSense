@@ -1,36 +1,39 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# ScamSense
 
-## Getting Started
+> Don't learn about scams. Experience them.
 
-First, run the development server:
+An educational scam-call simulator: a live **Anam** video avatar, powered by an **ElevenLabs Agent** (speech-to-text, LLM, voice), plays a scam caller. When you hang up you get an explainable score out of 100.
+
+## Run it (Mac)
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm install
+cp .env.local.example .env.local   # fill in keys
+npm run dev                        # http://localhost:3000
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Use Chrome and a headset (so the agent doesn't hear itself).
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Setup checklist
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+1. **ElevenLabs agent:** follow [agent/bank-scammer-prompt.md](agent/bank-scammer-prompt.md). Set user input audio to **PCM 16000 Hz**. Put the agent ID in `ELEVENLABS_AGENT_ID_BANK`.
+2. **Anam:** create an API key and pick a **Cara 4.1 Express** avatar in the Anam Lab. Set `ANAM_API_KEY` and `ANAM_AVATAR_ID`.
+3. **Scoring:** set `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` (auto-detected). With no key, a keyword-based scorer is used so the demo never breaks. To use ElevenLabs' own post-call analysis instead, set `SCORING_PROVIDER=elevenlabs` and add the fields in [agent/analysis-fields.md](agent/analysis-fields.md).
 
-## Learn More
+## How it works
 
-To learn more about Next.js, take a look at the following resources:
+```
+/ (landing + scenario picker) → /call/bank → /results
+POST /api/session  ElevenLabs signed URL → Anam session token (keys stay server-side)
+POST /api/assess   transcript → scoring provider → JSON (src/lib/scoring)
+```
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+- `src/lib/scenarios.ts`: scenarios (set `live: true` once an agent exists for Investment/HMRC).
+- `src/lib/scoring/`: `prompt.ts` (rubric), `llm.ts` (Anthropic/OpenAI), `elevenlabs.ts`, `heuristic.ts` (fallback), `index.ts` (picks provider).
+- Scoring: 5 categories × 20 points, each with evidence from the transcript; any critical failure caps the total at 40.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Fallback if the avatar won't connect
 
-## Deploy on Vercel
+Swap the call page to `@elevenlabs/react` (`useConversation` + `startSession({ signedUrl })`). Same agent, voice only.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+All companies, people and data are fictional. Not affiliated with any bank, HMRC, or employer.
