@@ -124,6 +124,7 @@ export default function CallClient({ scenarioId, mystery = false }: { scenarioId
   async function answer() {
     finishingRef.current = false;
     sessionStorage.removeItem("scamsense:userFlags"); // don't carry a previous debrief's answer over
+    sessionStorage.removeItem("scamsense:reviewTranscript");
     modeRef.current = mystery && Math.random() < 0.5 ? "genuine" : "scam";
     reviewStartRef.current = null;
     scamTranscriptRef.current = [];
