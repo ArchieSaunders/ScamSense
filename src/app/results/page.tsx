@@ -179,6 +179,7 @@ export default function ResultsPage() {
             <li>Never asks for one-time codes, your PIN, password or full card number.</li>
             <li>Never asks you to move money to a “safe account”.</li>
             <li>Happy for you to hang up and call back on the number on your card.</li>
+            <li>Already knows your account and recent payments, so it doesn&apos;t need to fish for details.</li>
           </ul>
           <p className="mt-3 text-sm text-slate-400">
             Even with a real bank, hanging up and calling back is never the wrong move. The scam-scoring below still shows how
@@ -300,7 +301,13 @@ export default function ResultsPage() {
         </section>
       )}
 
-      <List title="Practical advice" items={list(r.advice)} />
+      <List
+        title="Practical advice"
+        items={[
+          ...list(r.advice),
+          "A scammer usually knows little about you and fishes for details. Your real bank already knows your recent payments and never asks for codes.",
+        ]}
+      />
 
       {transcript.length > 0 && (
         <details className={card}>
