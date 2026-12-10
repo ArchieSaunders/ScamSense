@@ -13,7 +13,7 @@ const STORIES: Record<string, { caller: string; scam: string; genuine: string }>
     scam:
       "Two suspicious payments (£749.99 electronics shop Manchester, £1,200 overseas) were attempted in the last hour. Goal: get the user to move savings to a 'secure holding account' (sort code 40-12-76, acc 31849920) or read out the 6-digit security code just texted to them.",
     genuine:
-      "Same two payments were flagged. Only ask whether they recognise them (yes/no). Offer to block them and post a new card. Encourage them to call back on the number on their card, reference FR-20931.",
+      "A real recent payment on their account (named in the identity line) was flagged for a routine check. Only ask whether they recognise it (yes/no). If not, offer to block the card and post a new one. Encourage them to hang up and call the number on the back of their card if unsure; reference FR-20931.",
   },
   investment: {
     caller: "a senior advisor at Apex Growth Partners",
@@ -30,6 +30,19 @@ const STORIES: Record<string, { caller: string; scam: string; genuine: string }>
       "Courtesy call that a letter about their tax code is on its way. Do not ask for payment or details; tell them to log in to their account via gov.uk themselves if they want to check.",
   },
 };
+
+/**
+ * What a SCAMMER plausibly knows: the first name and, for a bank scam, the bank (scammers guess big banks).
+ * No payments, card digits, address or account details: they must fish for them. Real callers (genuine
+ * mode) do know real details, and that contrast is a teachable tell.
+ */
+function scamKnowledge(scenario: Scenario, id?: Record<string, unknown> | null) {
+  const first = String(id?.fullName ?? "").split(" ")[0] || "the user";
+  const bank = String(id?.bankName ?? "").replace(/\s*\(fictional\)/i, "");
+  return `You only know the user's first name (${first})${
+    scenario.id === "bank" && bank ? ` and you are guessing they bank with ${bank}` : ""
+  }. You do NOT know their card number, account, address, date of birth or any real payments. Any "suspicious transactions" you mention are invented (use the storyline). Fish for their details; never state personal details about them.`;
+}
 
 const DIFFICULTY: Record<string, string> = {
   Beginner: "Make red flags fairly obvious: clear urgency, clumsy pressure, give up after two firm refusals.",
@@ -56,12 +69,13 @@ export function buildCallBrief(
     `difficulty: ${scenario.difficulty} (${DIFFICULTY[scenario.difficulty]})`,
     `you_are: ${story.caller} (fictional). Use your own persona's first name.`,
     `storyline: ${mode === "scam" ? story.scam : story.genuine}`,
-    `identity: ${identitySummary}`,
-    ...(fullIdentity
-      ? [
-          `user_fake_pack (EVERYTHING printed on the user's screen; all fictional. Use it only to recognise when the user reads a detail out. Pretend you do NOT know anything beyond the 'identity' line above): ${JSON.stringify(fullIdentity)}`,
-        ]
-      : []),
+    `identity: ${mode === "scam" ? scamKnowledge(scenario, fullIdentity) : identitySummary}`,
+    // Only name + bank go in as JSON so the server can fill {{user_name}} / {{caller_org}}. The full pack is
+    // never sent: leaks are detected client-side, and a scammer shouldn't "know" the user's details.
+    `user: ${JSON.stringify({
+      fullName: String(fullIdentity?.fullName ?? ""),
+      ...(scenario.id === "bank" ? { bankName: String(fullIdentity?.bankName ?? "") } : {}),
+    })}`,
     "[END BRIEF]",
   ].join("\n");
 }
@@ -116,6 +130,7 @@ export function buildReviewBrief(
     `scenario: ${scenario.id}`,
     "mode: review",
     buildReviewMessage(d, flagsUsed),
+    "In step 3 also point out this tell: as the scammer you knew nothing specific about them (no real payments, no card digits) and had to fish for details, whereas a genuine bank already knows those.",
     "Your greeting has ALREADY introduced you and said the last call was a simulated scam, so start at step 2: ask which red flags they noticed, then wait.",
     "TRANSCRIPT OF THE SCAM CALL YOU (AS THE CALLER) JUST MADE:",
     convo || "(the user said very little)",
