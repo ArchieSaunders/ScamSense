@@ -30,7 +30,15 @@ export async function POST(req: Request) {
   const agentId = process.env[scenario.agentEnvVar];
   const { ELEVENLABS_API_KEY, ANAM_API_KEY, ANAM_AVATAR_ID } = process.env;
   // Per-scenario persona (ANAM_PERSONA_ID_BANK) falls back to ANAM_PERSONA_ID.
-  const personaId = process.env[`ANAM_PERSONA_ID_${scenario.id.toUpperCase()}`] || process.env.ANAM_PERSONA_ID;
+  // ANAM_PERSONA_IDS = comma list of caller personas; one is picked at random per call.
+  const pool = (process.env[`ANAM_PERSONA_IDS_${scenario.id.toUpperCase()}`] || process.env.ANAM_PERSONA_IDS || "")
+    .split(",")
+    .map((x) => x.trim())
+    .filter(Boolean);
+  const personaId =
+    (pool.length ? pool[Math.floor(Math.random() * pool.length)] : "") ||
+    process.env[`ANAM_PERSONA_ID_${scenario.id.toUpperCase()}`] ||
+    process.env.ANAM_PERSONA_ID;
 
   if (!ANAM_API_KEY) return NextResponse.json({ error: "Missing env var: ANAM_API_KEY" }, { status: 500 });
 
@@ -38,7 +46,7 @@ export async function POST(req: Request) {
   if (personaId) {
     const attempts: unknown[] = [];
     // If we know the agent ID, pass it explicitly (Anam mints the signed URL itself)...
-    if (agentId) attempts.push({ personaConfig: { personaId }, environment: { elevenLabsAgentSettings: { agentId } } });
+    if (agentId && !pool.length) attempts.push({ personaConfig: { personaId }, environment: { elevenLabsAgentSettings: { agentId } } });
     // ...otherwise / if rejected, rely on the persona's own Lab configuration.
     attempts.push({ personaConfig: { personaId } });
 

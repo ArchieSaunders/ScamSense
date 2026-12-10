@@ -8,7 +8,15 @@ import { getScenario } from "@/lib/scenarios";
 import type { TranscriptLine } from "@/lib/scoring/types";
 import RedFlags from "@/components/RedFlags";
 import ScenarioBrief from "@/components/ScenarioBrief";
-import { buildCallBrief, type CallMode } from "@/lib/callBrief";
+import {
+  buildCallBrief,
+  buildReviewMessage,
+  DEFAULT_DEBRIEF,
+  loadDebrief,
+  saveDebrief,
+  type CallMode,
+  type DebriefSettings,
+} from "@/lib/callBrief";
 import { agentContextSummary, getOrCreateIdentity, type FakeIdentity, type ScenarioKey } from "@/lib/fakeIdentity";
 
 type Status = "idle" | "connecting" | "live" | "ending" | "error";
@@ -29,6 +37,17 @@ export default function CallClient({ scenarioId, mystery = false }: { scenarioId
   const [seconds, setSeconds] = useState(0);
   const [muted, setMuted] = useState(false);
   const [reviewMode, setReviewMode] = useState(false);
+  const [debrief, setDebrief] = useState<DebriefSettings>(DEFAULT_DEBRIEF);
+  const [showDebriefSettings, setShowDebriefSettings] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setDebrief(loadDebrief()), 0); // client-only (localStorage)
+    return () => clearTimeout(t);
+  }, []);
+  const updateDebrief = (patch: Partial<DebriefSettings>) => {
+    const next = { ...debrief, ...patch };
+    setDebrief(next);
+    saveDebrief(next);
+  };
   // Mystery call: secretly genuine or scam; user must give a verdict before seeing results.
   const modeRef = useRef<CallMode>("scam");
   const [awaitingVerdict, setAwaitingVerdict] = useState(false);
@@ -81,7 +100,9 @@ export default function CallClient({ scenarioId, mystery = false }: { scenarioId
         // Hidden brief: the app tells the agent the scenario, mode, difficulty and fictional identity.
         const id = identityRef.current ?? getOrCreateIdentity(scenarioId as ScenarioKey);
         identityRef.current = id;
-        client.addContext(buildCallBrief(scenario!, modeRef.current, agentContextSummary(id)));
+        client.addContext(
+          buildCallBrief(scenario!, modeRef.current, agentContextSummary(id), id as unknown as Record<string, unknown>),
+        );
       });
       // Fires when the agent ends the call itself (ElevenLabs "End call" tool) or the connection drops.
       client.addListener(AnamEvent.CONNECTION_CLOSED, () => {
@@ -139,11 +160,7 @@ export default function CallClient({ scenarioId, mystery = false }: { scenarioId
   function startReview() {
     const c = clientRef.current;
     if (!c || reviewMode) return;
-    c.sendUserMessage(
-      "[SIMULATION OVER - REVIEW MODE] Drop the scammer role now. As a friendly fraud-awareness coach, " +
-        "in under 4 short sentences: say this was a simulated scam, name the 2 main tactics you used on me, " +
-        "and the one thing I should have done. Then ask if I have any questions.",
-    );
+    c.sendUserMessage(buildReviewMessage(debrief));
     reviewStartRef.current = transcriptRef.current.length;
     setReviewMode(true);
   }
@@ -183,6 +200,42 @@ export default function CallClient({ scenarioId, mystery = false }: { scenarioId
                   Answer call
                 </button>
               )}
+              {status === "idle" && !mystery && (
+                <div className="text-center text-xs text-slate-400">
+                  <button onClick={() => setShowDebriefSettings((v) => !v)} className="underline hover:text-slate-200">
+                    Debriefer: {debrief.name} · {debrief.tone} · {debrief.length}
+                  </button>
+                  {showDebriefSettings && (
+                    <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+                      <input
+                        value={debrief.name}
+                        onChange={(e) => updateDebrief({ name: e.target.value || DEFAULT_DEBRIEF.name })}
+                        className="w-28 rounded-lg bg-white/10 px-2 py-1 text-slate-100"
+                        aria-label="Debriefer name"
+                      />
+                      <select
+                        value={debrief.tone}
+                        onChange={(e) => updateDebrief({ tone: e.target.value as DebriefSettings["tone"] })}
+                        className="rounded-lg bg-slate-800 px-2 py-1 text-slate-100"
+                        aria-label="Debriefer tone"
+                      >
+                        <option>friendly coach</option>
+                        <option>strict examiner</option>
+                        <option>calm expert</option>
+                      </select>
+                      <select
+                        value={debrief.length}
+                        onChange={(e) => updateDebrief({ length: e.target.value as DebriefSettings["length"] })}
+                        className="rounded-lg bg-slate-800 px-2 py-1 text-slate-100"
+                        aria-label="Debrief length"
+                      >
+                        <option>short</option>
+                        <option>detailed</option>
+                      </select>
+                    </div>
+                  )}
+                </div>
+              )}
               {status === "connecting" && <p className="text-slate-300">Connecting…</p>}
               {status === "ending" && <p className="text-slate-300">Analysing your call…</p>}
               {status === "error" && (
@@ -210,7 +263,7 @@ export default function CallClient({ scenarioId, mystery = false }: { scenarioId
           )}
           {status === "live" && reviewMode && (
             <div className="absolute right-4 top-4 rounded-full bg-amber-500 px-3 py-1 text-sm font-semibold text-slate-950">
-              Coach mode: the caller has dropped the act
+              Debrief with {debrief.name}: the caller has dropped the act
             </div>
           )}
           {status === "live" && (
