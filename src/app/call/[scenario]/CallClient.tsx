@@ -232,7 +232,10 @@ export default function CallClient({ scenarioId, mystery = false }: { scenarioId
           mode: "review",
           // Fills the agent's first message: "Hello, is that Jamie? I'm calling from ScamSense. I'm Sam, ..."
           callerOrg: `ScamSense. I'm ${debrief.name}, your coach, and that last call was a simulated scam`,
-          callBrief: buildReviewBrief(scenario!, debrief, flags, scamTranscriptRef.current),
+          // The JSON name lets the server fill {{user_name}} in the greeting.
+          callBrief:
+            buildReviewBrief(scenario!, debrief, flags, scamTranscriptRef.current) +
+            `\nuser: {"fullName":"${identityRef.current?.fullName ?? ""}"}`,
         },
         true,
       );
