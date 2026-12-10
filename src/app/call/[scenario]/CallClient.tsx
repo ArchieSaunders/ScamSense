@@ -168,8 +168,13 @@ export default function CallClient({ scenarioId, mystery = false }: { scenarioId
     // Only score the scam part of the call, not the coach-mode debrief.
     const scored =
       reviewStartRef.current === null ? transcriptRef.current : transcriptRef.current.slice(0, reviewStartRef.current);
-    // If the user named red flags out loud in the debrief, hand them to the results quiz.
+    // If the user named red flags out loud in the debrief, hand them to the results quiz + scoring.
+    sessionStorage.removeItem("scamsense:reviewTranscript");
     if (reviewStartRef.current !== null) {
+      sessionStorage.setItem(
+        "scamsense:reviewTranscript",
+        JSON.stringify(transcriptRef.current.slice(reviewStartRef.current)), // TranscriptLine[] of the coach session
+      );
       const spoken = new Set<FlagType>();
       transcriptRef.current
         .slice(reviewStartRef.current)
