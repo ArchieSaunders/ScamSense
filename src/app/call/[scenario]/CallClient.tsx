@@ -12,7 +12,7 @@ import { detectFlags, type FlagType, type RedFlag } from "@/lib/redflags/flags";
 import ScenarioBrief from "@/components/ScenarioBrief";
 import {
   buildCallBrief,
-  buildReviewMessage,
+  buildReviewBrief,
   DEFAULT_DEBRIEF,
   loadDebrief,
   saveDebrief,
@@ -22,8 +22,6 @@ import {
 import { agentContextSummary, getOrCreateIdentity, type FakeIdentity, type ScenarioKey } from "@/lib/fakeIdentity";
 
 type Status = "idle" | "connecting" | "live" | "ending" | "error";
-
-const SPOKEN_DEBRIEF = process.env.NEXT_PUBLIC_SPOKEN_DEBRIEF === "1";
 
 export default function CallClient({ scenarioId, mystery = false }: { scenarioId: string; mystery?: boolean }) {
   const scenario = getScenario(scenarioId);
@@ -46,6 +44,8 @@ export default function CallClient({ scenarioId, mystery = false }: { scenarioId
   const [muted, setMuted] = useState(false);
   const [reviewMode, setReviewMode] = useState(false);
   const [coachConnecting, setCoachConnecting] = useState(false);
+  const [userAnsweredCoach, setUserAnsweredCoach] = useState(false); // gates "See my score" in review
+  const scamTranscriptRef = useRef<TranscriptLine[]>([]);
   const flagsRef = useRef<RedFlag[]>([]); // collected silently, used for the debrief + results
   const [debrief, setDebrief] = useState<DebriefSettings>(DEFAULT_DEBRIEF);
   const [showDebriefSettings, setShowDebriefSettings] = useState(false);
@@ -79,12 +79,56 @@ export default function CallClient({ scenarioId, mystery = false }: { scenarioId
 
   if (!scenario) return <main className="p-10">Unknown scenario.</main>;
 
+  /** Creates an Anam session (ElevenLabs agent + dynamic variables) and wires its events. */
+  async function startSession(payload: Record<string, unknown>, isReview: boolean, backupBrief?: string) {
+    const res = await fetch("/api/session", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const body = await res.json();
+    if (!res.ok) throw new Error(body.error || "Could not start session");
+
+    const client = createClient(body.sessionToken);
+    clientRef.current = client;
+    setClient(client);
+    client.addListener(AnamEvent.MESSAGE_HISTORY_UPDATED, (messages) => {
+      if (clientRef.current !== client) return;
+      const lines = messages
+        .filter((m) => m.content.trim())
+        .map((m) => ({ role: m.role === "user" ? "user" : "persona", content: m.content }) as TranscriptLine);
+      const all = isReview ? [...scamTranscriptRef.current, ...lines] : lines;
+      transcriptRef.current = all;
+      setTranscript(all);
+      if (isReview) {
+        const firstCoach = lines.findIndex((l) => l.role === "persona");
+        if (firstCoach >= 0) setCoachConnecting(false);
+        if (firstCoach >= 0 && lines.slice(firstCoach + 1).some((l) => l.role === "user")) setUserAnsweredCoach(true);
+      }
+    });
+    client.addListener(AnamEvent.CONNECTION_ESTABLISHED, () => {
+      if (clientRef.current !== client) return;
+      setStatus("live");
+      // Backup only: if the session couldn't carry dynamic variables, try a contextual update.
+      if (backupBrief && body.briefVia !== "dynamic_variables") client.addContext(backupBrief);
+    });
+    // Agent ended the call itself (End call tool) or the connection dropped. Ignored for a replaced session.
+    client.addListener(AnamEvent.CONNECTION_CLOSED, () => {
+      if (clientRef.current !== client) return;
+      if (transcriptRef.current.length > 0) void hangUp();
+    });
+    await client.streamToVideoElement("avatar-video");
+    setStatus("live");
+  }
+
   async function answer() {
     finishingRef.current = false;
     sessionStorage.removeItem("scamsense:userFlags"); // don't carry a previous debrief's answer over
     modeRef.current = mystery && Math.random() < 0.5 ? "genuine" : "scam";
     reviewStartRef.current = null;
+    scamTranscriptRef.current = [];
     setReviewMode(false);
+    setUserAnsweredCoach(false);
     setStatus("connecting");
     setError("");
     try {
@@ -92,51 +136,13 @@ export default function CallClient({ scenarioId, mystery = false }: { scenarioId
       // ElevenLabs dynamic variable {{call_brief}} when the session is created.
       const identity = identityRef.current ?? getOrCreateIdentity(scenarioId as ScenarioKey);
       identityRef.current = identity;
-      const res = await fetch("/api/session", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          scenarioId,
-          mode: modeRef.current,
-          callBrief: buildCallBrief(
-            scenario!,
-            modeRef.current,
-            agentContextSummary(identity),
-            identity as unknown as Record<string, unknown>,
-          ),
-        }),
-      });
-      const body = await res.json();
-      if (!res.ok) throw new Error(body.error || "Could not start session");
-
-      const client = createClient(body.sessionToken);
-      clientRef.current = client;
-      setClient(client);
-      client.addListener(AnamEvent.MESSAGE_HISTORY_UPDATED, (messages) => {
-        const lines = messages
-          .filter((m) => m.content.trim())
-          .map((m) => ({ role: m.role === "user" ? "user" : "persona", content: m.content }) as TranscriptLine);
-        transcriptRef.current = lines;
-        setTranscript(lines);
-        // Coach has started talking after the debrief request → hide the "connecting" screen.
-        const rs = reviewStartRef.current;
-        if (rs !== null && lines.slice(rs).some((l) => l.role === "persona")) setCoachConnecting(false);
-      });
-      client.addListener(AnamEvent.CONNECTION_ESTABLISHED, () => {
-        setStatus("live");
-        // Backup only: if the session couldn't carry dynamic variables, try a contextual update.
-        if (body.briefVia !== "dynamic_variables") {
-          client.addContext(
-            buildCallBrief(scenario!, modeRef.current, agentContextSummary(identity), identity as unknown as Record<string, unknown>),
-          );
-        }
-      });
-      // Fires when the agent ends the call itself (ElevenLabs "End call" tool) or the connection drops.
-      client.addListener(AnamEvent.CONNECTION_CLOSED, () => {
-        if (transcriptRef.current.length > 0) void hangUp();
-      });
-      await client.streamToVideoElement("avatar-video");
-      setStatus("live");
+      const callBrief = buildCallBrief(
+        scenario!,
+        modeRef.current,
+        agentContextSummary(identity),
+        identity as unknown as Record<string, unknown>,
+      );
+      await startSession({ scenarioId, mode: modeRef.current, callBrief }, false, callBrief);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
       setStatus("error");
@@ -204,34 +210,38 @@ export default function CallClient({ scenarioId, mystery = false }: { scenarioId
   }
 
   /** Ask the agent to break character and coach the user live (needs the REVIEW MODE section in the agent prompt). */
-  function startReview() {
-    const c = clientRef.current;
-    if (!c || reviewMode) return;
+  /**
+   * Debrief = a NEW session. Sending messages mid-call closes Anam/ElevenLabs sessions, so we end
+   * the scam call cleanly and reconnect the same agent with call_mode=review via dynamic variables.
+   */
+  async function startReview() {
+    const old = clientRef.current;
+    if (!old || reviewMode) return;
     reviewStartRef.current = transcriptRef.current.length;
+    scamTranscriptRef.current = transcriptRef.current;
     setReviewMode(true);
     setCoachConnecting(true);
+    setUserAnsweredCoach(false);
     const flags = [...new Set(flagsRef.current.map((f) => (f.quote ? `${f.label} ("${f.quote}")` : f.label)))];
-    // Stop the scammer mid-sentence first, otherwise the request can be ignored while it talks.
+    clientRef.current = null; // the old session's CONNECTION_CLOSED is now ignored
+    await old.stopStreaming().catch(() => {});
     try {
-      c.interruptPersona();
-    } catch {}
-    setTimeout(() => {
-      try {
-        c.sendUserMessage(buildReviewMessage(debrief, flags));
-      } catch (e) {
-        console.error("[call] debrief message failed", e);
-      }
-    }, 400);
-    // If the coach hasn't spoken within 12s, don't leave the user stuck: go to the results.
-    setTimeout(() => {
-      const rs = reviewStartRef.current;
-      if (rs !== null && !transcriptRef.current.slice(rs).some((l) => l.role === "persona")) {
-        console.warn("[call] coach did not respond; going to results");
-        reviewStartRef.current = transcriptRef.current.length;
-        void hangUp();
-      }
-    }, 12000);
+      await startSession(
+        {
+          scenarioId,
+          mode: "review",
+          // Fills the agent's first message: "Hello, is that Jamie? I'm calling from ScamSense. I'm Sam, ..."
+          callerOrg: `ScamSense. I'm ${debrief.name}, your coach, and that last call was a simulated scam`,
+          callBrief: buildReviewBrief(scenario!, debrief, flags, scamTranscriptRef.current),
+        },
+        true,
+      );
+    } catch (e) {
+      console.error("[call] could not start the coach session; going to results", e);
+      void hangUp();
+    }
   }
+
 
 
   function toggleMute() {
@@ -364,16 +374,23 @@ export default function CallClient({ scenarioId, mystery = false }: { scenarioId
                 <button onClick={toggleMute} className="rounded-full bg-white/10 px-5 py-3 backdrop-blur hover:bg-white/20">
                   {muted ? "Unmute" : "Mute"}
                 </button>
-                {/* Spoken debrief is off by default: in tests, messages sent mid-call through Anam closed the
-                    ElevenLabs session. Set NEXT_PUBLIC_SPOKEN_DEBRIEF=1 to show the button. */}
-                {SPOKEN_DEBRIEF && !reviewMode && !mystery && (
+                {!reviewMode && !mystery && (
                   <button onClick={startReview} className="rounded-full bg-amber-500/90 px-5 py-3 font-semibold text-slate-950 hover:bg-amber-400">
                     Reveal &amp; debrief
                   </button>
                 )}
-                <button onClick={hangUp} className="rounded-full bg-red-600 px-8 py-3 font-semibold hover:bg-red-500">
-                  {reviewMode ? "See my score" : "Hang up"}
-                </button>
+                {reviewMode && !userAnsweredCoach ? (
+                  <span className="rounded-full bg-black/60 px-5 py-3 text-sm text-amber-200">
+                    Tell {debrief.name} which red flags you noticed…{" "}
+                    <button onClick={hangUp} className="ml-2 text-xs text-slate-400 underline">
+                      skip
+                    </button>
+                  </span>
+                ) : (
+                  <button onClick={hangUp} className="rounded-full bg-red-600 px-8 py-3 font-semibold hover:bg-red-500">
+                    {reviewMode ? "See my score" : "Hang up"}
+                  </button>
+                )}
               </>
             )}
           </div>

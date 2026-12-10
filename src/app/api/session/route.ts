@@ -28,7 +28,12 @@ async function anamToken(body: unknown) {
 }
 
 export async function POST(req: Request) {
-  const { scenarioId, callBrief, mode } = (await req.json()) as { scenarioId: string; callBrief?: string; mode?: string };
+  const { scenarioId, callBrief, mode, callerOrg } = (await req.json()) as {
+    scenarioId: string;
+    callBrief?: string;
+    mode?: string; // "scam" | "genuine" | "review" (review = fresh session straight into the debrief)
+    callerOrg?: string; // overrides {{caller_org}} in the first message (used for the review session)
+  };
   const scenario = getScenario(scenarioId);
   if (!scenario?.live) return NextResponse.json({ error: "Scenario not available" }, { status: 400 });
 
@@ -41,12 +46,13 @@ export async function POST(req: Request) {
   const dynamicVariables = {
     call_brief: callBrief || `[SCAMSENSE CALL BRIEF]\nscenario: ${scenario.id}\nmode: scam\n[END BRIEF]`,
     scenario: scenario.id,
-    call_mode: mode === "genuine" ? "genuine" : "scam",
+    call_mode: mode === "genuine" || mode === "review" ? mode : "scam",
     // For the agent's First message, e.g. "Hello, is that {{user_name}}? I'm calling from {{caller_org}}."
     // The opening line then proves at once that the variables reached ElevenLabs.
     user_name: (callBrief?.match(/"fullName":"([^"]+)"/)?.[1] || "").split(" ")[0] || "there",
     caller_org:
-      scenario.id === "bank" && bankName ? `the fraud team at ${bankName}` : CALLER_ORG[scenario.id] || "your bank",
+      callerOrg ||
+      (scenario.id === "bank" && bankName ? `the fraud team at ${bankName}` : CALLER_ORG[scenario.id] || "your bank"),
   };
   const { ELEVENLABS_API_KEY, ANAM_API_KEY, ANAM_AVATAR_ID } = process.env;
   // Per-scenario persona (ANAM_PERSONA_ID_BANK) falls back to ANAM_PERSONA_ID.

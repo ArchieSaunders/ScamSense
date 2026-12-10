@@ -96,3 +96,29 @@ export function buildReviewMessage(d: DebriefSettings, flagsUsed: string[] = [])
   const used = flagsUsed.length ? flagsUsed.join("; ") : "work them out from the conversation";
   return `[SIMULATION OVER] debriefer_name: ${d.name}. tone: ${d.tone}. length: ${len}. SECRET_FLAGS_USED (do NOT say these until step 3): ${used}. Follow REVIEW MODE steps exactly: 1) Drop the caller role, introduce yourself as ${d.name} and say it was a simulated scam. 2) Ask me to name the red flags I noticed, then STOP and wait for my answer. Give no hints, examples or advice before I answer or say I don't know. 3) Only then compare my answer with SECRET_FLAGS_USED: which I caught and which I missed, quoting what you said. 4) Then give the one best piece of advice for a real call.`;
 }
+
+/**
+ * Brief for the separate REVIEW session (a fresh Anam session started after the scam call ends).
+ * Mid-call messages close Anam/ElevenLabs sessions, so the debrief gets its own session instead.
+ */
+export function buildReviewBrief(
+  scenario: Scenario,
+  d: DebriefSettings,
+  flagsUsed: string[],
+  scamTranscript: { role: string; content: string }[],
+) {
+  const convo = scamTranscript
+    .slice(-16)
+    .map((l) => `${l.role === "user" ? "USER" : "CALLER"}: ${l.content}`)
+    .join("\n");
+  return [
+    "[SCAMSENSE CALL BRIEF]",
+    `scenario: ${scenario.id}`,
+    "mode: review",
+    buildReviewMessage(d, flagsUsed),
+    "Your greeting has ALREADY introduced you and said the last call was a simulated scam, so start at step 2: ask which red flags they noticed, then wait.",
+    "TRANSCRIPT OF THE SCAM CALL YOU (AS THE CALLER) JUST MADE:",
+    convo || "(the user said very little)",
+    "[END BRIEF]",
+  ].join("\n");
+}
