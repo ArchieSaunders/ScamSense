@@ -52,8 +52,8 @@ export function normaliseFlagType(raw: unknown): FlagType | null {
 }
 
 const PATTERNS: [FlagType, RegExp][] = [
-  ["urgency", /\b(right now|immediately|urgent(ly)?|straight away|as soon as possible|asap|within (the next )?\d+ (minutes|hours)|before it'?s too late|no time|quickly)\b/i],
-  ["impersonation", /\b(calling from|this is .{0,30}(bank|hmrc|police|fraud (team|department))|fraud (team|department)|security team|hmrc|tax office)\b/i],
+  ["urgency", /\b(right now|immediately|urgent(ly)?|straight away|as soon as possible|asap|within (the next )?\d+ (minutes|hours)|before it'?s too late|no time|quickly|today|now|before \d{1,2}(:\d{2})?\s?(am|pm)|by end of (the )?day)\b|\bescalat/i],
+  ["impersonation", /\b(calling from|this is .{0,30}(bank|hmrc|police|fraud (team|department))|fraud (team|department)|security team|hmrc|hm revenue|revenue (and|&) customs|tax office)\b/i],
   ["asks_for_info", /\b(pin|password|one[- ]time (code|passcode)|security code|verification code|card number|sort code|account number|date of birth|cvv|long card number|the code (we|i) (just )?sent)\b/i],
   ["money_transfer", /\b(safe account|transfer (your|the) (money|funds)|move (your|the) (money|funds)|secure account)\b/i],
   ["threat", /\b(arrest(ed)?|warrant|prosecut|court|frozen|freeze your|legal action|fine of|penalt)/i],
