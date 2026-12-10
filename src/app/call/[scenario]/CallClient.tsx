@@ -8,7 +8,7 @@ import { getScenario } from "@/lib/scenarios";
 import type { Assessment, TranscriptLine } from "@/lib/scoring/types";
 import { scoreHeuristically } from "@/lib/scoring/heuristic";
 import RedFlags from "@/components/RedFlags";
-import type { RedFlag } from "@/lib/redflags/flags";
+import { detectFlags, type FlagType, type RedFlag } from "@/lib/redflags/flags";
 import ScenarioBrief from "@/components/ScenarioBrief";
 import {
   buildCallBrief,
@@ -79,6 +79,7 @@ export default function CallClient({ scenarioId, mystery = false }: { scenarioId
 
   async function answer() {
     finishingRef.current = false;
+    sessionStorage.removeItem("scamsense:userFlags"); // don't carry a previous debrief's answer over
     modeRef.current = mystery && Math.random() < 0.5 ? "genuine" : "scam";
     reviewStartRef.current = null;
     setReviewMode(false);
@@ -159,6 +160,15 @@ export default function CallClient({ scenarioId, mystery = false }: { scenarioId
     // Only score the scam part of the call, not the coach-mode debrief.
     const scored =
       reviewStartRef.current === null ? transcriptRef.current : transcriptRef.current.slice(0, reviewStartRef.current);
+    // If the user named red flags out loud in the debrief, hand them to the results quiz.
+    if (reviewStartRef.current !== null) {
+      const spoken = new Set<FlagType>();
+      transcriptRef.current
+        .slice(reviewStartRef.current)
+        .filter((l) => l.role === "user")
+        .forEach((l) => detectFlags(l.content).forEach((t) => spoken.add(t)));
+      if (spoken.size) sessionStorage.setItem("scamsense:userFlags", JSON.stringify([...spoken]));
+    }
     const identity = identityRef.current as unknown as Record<string, unknown> | undefined;
     let result: Assessment;
     try {
