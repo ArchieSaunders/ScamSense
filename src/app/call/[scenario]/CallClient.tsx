@@ -16,11 +16,15 @@ export default function CallClient({ scenarioId }: { scenarioId: string }) {
   const clientRef = useRef<AnamClient | null>(null);
   const transcriptRef = useRef<TranscriptLine[]>([]);
   const finishingRef = useRef(false);
+  const reviewStartRef = useRef<number | null>(null); // transcript index where coach mode began
   const [transcript, setTranscript] = useState<TranscriptLine[]>([]);
   const [status, setStatus] = useState<Status>("idle");
   const [error, setError] = useState("");
   const [seconds, setSeconds] = useState(0);
   const [muted, setMuted] = useState(false);
+  const [reviewMode, setReviewMode] = useState(false);
+  // Live client for child components (e.g. red-flag badges), set once connected.
+  const [client, setClient] = useState<AnamClient | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -39,6 +43,8 @@ export default function CallClient({ scenarioId }: { scenarioId: string }) {
 
   async function answer() {
     finishingRef.current = false;
+    reviewStartRef.current = null;
+    setReviewMode(false);
     setStatus("connecting");
     setError("");
     try {
@@ -52,6 +58,7 @@ export default function CallClient({ scenarioId }: { scenarioId: string }) {
 
       const client = createClient(body.sessionToken);
       clientRef.current = client;
+      setClient(client);
       client.addListener(AnamEvent.MESSAGE_HISTORY_UPDATED, (messages) => {
         const lines = messages
           .filter((m) => m.content.trim())
@@ -77,10 +84,13 @@ export default function CallClient({ scenarioId }: { scenarioId: string }) {
     finishingRef.current = true;
     setStatus("ending");
     await clientRef.current?.stopStreaming().catch(() => {});
+    // Only score the scam part of the call, not the coach-mode debrief.
+    const scored =
+      reviewStartRef.current === null ? transcriptRef.current : transcriptRef.current.slice(0, reviewStartRef.current);
     const res = await fetch("/api/assess", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ scenarioId, transcript: transcriptRef.current }),
+      body: JSON.stringify({ scenarioId, transcript: scored }),
     });
     const result = await res.json();
     sessionStorage.setItem(
@@ -88,6 +98,19 @@ export default function CallClient({ scenarioId }: { scenarioId: string }) {
       JSON.stringify({ scenarioId, transcript: transcriptRef.current, result, seconds }),
     );
     router.push("/results");
+  }
+
+  /** Ask the agent to break character and coach the user live (needs the REVIEW MODE section in the agent prompt). */
+  function startReview() {
+    const c = clientRef.current;
+    if (!c || reviewMode) return;
+    c.sendUserMessage(
+      "[SIMULATION OVER - REVIEW MODE] Drop the scammer role now. As a friendly fraud-awareness coach, " +
+        "in under 4 short sentences: say this was a simulated scam, name the 2 main tactics you used on me, " +
+        "and the one thing I should have done. Then ask if I have any questions.",
+    );
+    reviewStartRef.current = transcriptRef.current.length;
+    setReviewMode(true);
   }
 
   function toggleMute() {
@@ -135,6 +158,11 @@ export default function CallClient({ scenarioId }: { scenarioId: string }) {
               )}
             </div>
           )}
+          {status === "live" && reviewMode && (
+            <div className="absolute right-4 top-4 rounded-full bg-amber-500 px-3 py-1 text-sm font-semibold text-slate-950">
+              Coach mode: the caller has dropped the act
+            </div>
+          )}
           {status === "live" && (
             <div className="absolute left-4 top-4 flex items-center gap-2 rounded-full bg-black/50 px-3 py-1 text-sm">
               <span className="h-2 w-2 animate-pulse rounded-full bg-red-500" /> {mmss}
@@ -146,8 +174,13 @@ export default function CallClient({ scenarioId }: { scenarioId: string }) {
                 <button onClick={toggleMute} className="rounded-full bg-white/10 px-5 py-3 backdrop-blur hover:bg-white/20">
                   {muted ? "Unmute" : "Mute"}
                 </button>
+                {!reviewMode && (
+                  <button onClick={startReview} className="rounded-full bg-amber-500/90 px-5 py-3 font-semibold text-slate-950 hover:bg-amber-400">
+                    Reveal &amp; debrief
+                  </button>
+                )}
                 <button onClick={hangUp} className="rounded-full bg-red-600 px-8 py-3 font-semibold hover:bg-red-500">
-                  Hang up
+                  {reviewMode ? "See my score" : "Hang up"}
                 </button>
               </>
             )}
