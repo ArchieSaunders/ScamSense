@@ -6,10 +6,17 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { getScenario } from "@/lib/scenarios";
 import type { TranscriptLine } from "@/lib/scoring/types";
+import RedFlags from "@/components/RedFlags";
 
 type Status = "idle" | "connecting" | "live" | "ending" | "error";
 
-export default function CallClient({ scenarioId }: { scenarioId: string }) {
+type CallMode = "scam" | "genuine";
+
+/** Hidden instruction for the GENUINE MODE section of the agent prompt. Default (no context) = scam. */
+const GENUINE_CONTEXT =
+  "[GENUINE MODE] This is a legitimate call. Follow the GENUINE MODE section of your instructions for the rest of the call.";
+
+export default function CallClient({ scenarioId, mystery = false }: { scenarioId: string; mystery?: boolean }) {
   const scenario = getScenario(scenarioId);
   const router = useRouter();
 
@@ -23,6 +30,9 @@ export default function CallClient({ scenarioId }: { scenarioId: string }) {
   const [seconds, setSeconds] = useState(0);
   const [muted, setMuted] = useState(false);
   const [reviewMode, setReviewMode] = useState(false);
+  // Mystery call: secretly genuine or scam; user must give a verdict before seeing results.
+  const modeRef = useRef<CallMode>("scam");
+  const [awaitingVerdict, setAwaitingVerdict] = useState(false);
   // Live client for child components (e.g. red-flag badges), set once connected.
   const [client, setClient] = useState<AnamClient | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -43,6 +53,7 @@ export default function CallClient({ scenarioId }: { scenarioId: string }) {
 
   async function answer() {
     finishingRef.current = false;
+    modeRef.current = mystery && Math.random() < 0.5 ? "genuine" : "scam";
     reviewStartRef.current = null;
     setReviewMode(false);
     setStatus("connecting");
@@ -66,7 +77,10 @@ export default function CallClient({ scenarioId }: { scenarioId: string }) {
         transcriptRef.current = lines;
         setTranscript(lines);
       });
-      client.addListener(AnamEvent.CONNECTION_ESTABLISHED, () => setStatus("live"));
+      client.addListener(AnamEvent.CONNECTION_ESTABLISHED, () => {
+        setStatus("live");
+        if (modeRef.current === "genuine") client.addContext(GENUINE_CONTEXT);
+      });
       // Fires when the agent ends the call itself (ElevenLabs "End call" tool) or the connection drops.
       client.addListener(AnamEvent.CONNECTION_CLOSED, () => {
         if (transcriptRef.current.length > 0) void hangUp();
@@ -82,8 +96,17 @@ export default function CallClient({ scenarioId }: { scenarioId: string }) {
   async function hangUp() {
     if (finishingRef.current) return;
     finishingRef.current = true;
-    setStatus("ending");
     await clientRef.current?.stopStreaming().catch(() => {});
+    if (mystery) {
+      setAwaitingVerdict(true);
+      return;
+    }
+    await finish();
+  }
+
+  async function finish(verdict?: CallMode) {
+    setAwaitingVerdict(false);
+    setStatus("ending");
     // Only score the scam part of the call, not the coach-mode debrief.
     const scored =
       reviewStartRef.current === null ? transcriptRef.current : transcriptRef.current.slice(0, reviewStartRef.current);
@@ -95,7 +118,16 @@ export default function CallClient({ scenarioId }: { scenarioId: string }) {
     const result = await res.json();
     sessionStorage.setItem(
       "scamsense:last",
-      JSON.stringify({ scenarioId, transcript: transcriptRef.current, result, seconds }),
+      JSON.stringify({
+        scenarioId,
+        transcript: transcriptRef.current,
+        result,
+        seconds,
+        // Present only for mystery calls. Results page: show "You said X, it was Y" (correct = verdict === actual).
+        ...(mystery && verdict
+          ? { mystery: { actual: modeRef.current, verdict, correct: verdict === modeRef.current } }
+          : {}),
+      }),
     );
     router.push("/results");
   }
@@ -158,6 +190,21 @@ export default function CallClient({ scenarioId }: { scenarioId: string }) {
               )}
             </div>
           )}
+          {status === "live" && !mystery && <RedFlags client={client} transcript={transcript} seconds={seconds} />}
+          {awaitingVerdict && (
+            <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-6 bg-slate-950/90 backdrop-blur">
+              <p className="text-sm uppercase tracking-widest text-slate-400">Mystery call · your verdict</p>
+              <h2 className="text-3xl font-bold">Was that call real, or a scam?</h2>
+              <div className="flex gap-4">
+                <button onClick={() => finish("genuine")} className="rounded-full bg-emerald-500 px-8 py-3 font-semibold text-slate-950 hover:bg-emerald-400">
+                  ✅ Genuine bank
+                </button>
+                <button onClick={() => finish("scam")} className="rounded-full bg-red-600 px-8 py-3 font-semibold hover:bg-red-500">
+                  🚩 Scam
+                </button>
+              </div>
+            </div>
+          )}
           {status === "live" && reviewMode && (
             <div className="absolute right-4 top-4 rounded-full bg-amber-500 px-3 py-1 text-sm font-semibold text-slate-950">
               Coach mode: the caller has dropped the act
@@ -174,7 +221,7 @@ export default function CallClient({ scenarioId }: { scenarioId: string }) {
                 <button onClick={toggleMute} className="rounded-full bg-white/10 px-5 py-3 backdrop-blur hover:bg-white/20">
                   {muted ? "Unmute" : "Mute"}
                 </button>
-                {!reviewMode && (
+                {!reviewMode && !mystery && (
                   <button onClick={startReview} className="rounded-full bg-amber-500/90 px-5 py-3 font-semibold text-slate-950 hover:bg-amber-400">
                     Reveal &amp; debrief
                   </button>

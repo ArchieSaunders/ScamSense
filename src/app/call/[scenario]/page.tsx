@@ -8,7 +8,15 @@ export function generateStaticParams() {
   return SCENARIOS.map((s) => ({ scenario: s.id }));
 }
 
-export default async function CallPage({ params }: { params: Promise<{ scenario: string }> }) {
+export default async function CallPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ scenario: string }>;
+  searchParams: Promise<{ mystery?: string }>;
+}) {
   const { scenario } = await params;
-  return <CallClient scenarioId={scenario} />;
+  const { mystery } = await searchParams;
+  // /call/bank?mystery=1 → app secretly picks a genuine or scam call; user gives a verdict at the end.
+  return <CallClient scenarioId={scenario} mystery={mystery === "1"} />;
 }
