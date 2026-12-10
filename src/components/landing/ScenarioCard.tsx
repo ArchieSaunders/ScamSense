@@ -7,14 +7,22 @@ const DIFFICULTY_STYLES: Record<Scenario["difficulty"], string> = {
   Advanced: "border-rose-400/30 bg-rose-400/10 text-rose-300",
 };
 
-export function ScenarioCard({ scenario: s }: { scenario: Scenario }) {
+interface Props {
+  scenario: Scenario;
+  selected?: boolean;
+  onSelect?: (id: Scenario["id"]) => void;
+}
+
+export function ScenarioCard({ scenario: s, selected = false, onSelect }: Props) {
   const titleId = `scenario-${s.id}-title`;
 
   return (
     <article
       aria-labelledby={titleId}
       className={`relative flex h-full flex-col rounded-2xl border p-6 transition ${
-        s.live
+        selected
+          ? "border-sky-400/70 bg-gradient-to-b from-slate-800 to-slate-900 shadow-lg shadow-sky-500/10 ring-1 ring-sky-400/40"
+          : s.live
           ? "border-white/10 bg-gradient-to-b from-slate-800/80 to-slate-900/80 shadow-lg shadow-black/30 hover:border-sky-400/40"
           : "border-white/5 bg-slate-900/40"
       }`}
@@ -55,7 +63,18 @@ export function ScenarioCard({ scenario: s }: { scenario: Scenario }) {
       </div>
 
       <div className="mt-auto pt-6">
-        {s.live ? (
+        {s.live && onSelect ? (
+          <button
+            type="button"
+            onClick={() => onSelect(s.id)}
+            aria-pressed={selected}
+            aria-controls="scenario-brief"
+            className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-sky-500 px-4 py-2.5 text-sm font-semibold text-slate-950 transition hover:bg-sky-400 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-300"
+          >
+            {selected ? "Selected" : "Choose scenario"}
+            <span aria-hidden="true">{selected ? "✓" : "→"}</span>
+          </button>
+        ) : s.live ? (
           <Link
             href={`/call/${s.id}`}
             aria-label={`Start call: ${s.title}`}

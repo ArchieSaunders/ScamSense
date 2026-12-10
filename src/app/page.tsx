@@ -1,5 +1,4 @@
-import { SCENARIOS } from "@/lib/scenarios";
-import { ScenarioCard } from "@/components/landing/ScenarioCard";
+import { ScenarioPicker } from "@/components/landing/ScenarioPicker";
 
 const STEPS = [
   { title: "Pick a scenario", body: "Choose a realistic scam call, from a fake bank fraud team to a pushy investment advisor." },
@@ -21,7 +20,14 @@ const focusRing =
 
 export default function Home() {
   return (
-    <div className="flex min-h-full flex-1 flex-col">
+    <div
+      className="flex min-h-full flex-1 flex-col"
+      style={{
+        // Own background so the page doesn't show the body gradient tiling every viewport height.
+        background:
+          "radial-gradient(1200px 600px at 20% -10%, #1e3a8a33, transparent) no-repeat, radial-gradient(900px 500px at 110% 10%, #0891b222, transparent) no-repeat, #070b17",
+      }}
+    >
       <header className="border-b border-white/5">
         <nav aria-label="Main" className="mx-auto flex w-full max-w-6xl items-center justify-between gap-4 px-6 py-4">
           <a href="#top" className={`flex items-center gap-2 rounded-md text-base font-semibold tracking-tight text-white ${focusRing}`}>
@@ -120,11 +126,7 @@ export default function Home() {
             </div>
             <p className="text-sm text-amber-200/80">Never share real personal or banking details during a call.</p>
           </div>
-          <div className="mt-8 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-            {SCENARIOS.map((s) => (
-              <ScenarioCard key={s.id} scenario={s} />
-            ))}
-          </div>
+          <ScenarioPicker />
         </section>
       </main>
 
