@@ -70,7 +70,7 @@ export interface DebriefSettings {
   length: "short" | "detailed";
 }
 
-export const DEFAULT_DEBRIEF: DebriefSettings = { name: "Maya", tone: "friendly coach", length: "short" };
+export const DEFAULT_DEBRIEF: DebriefSettings = { name: "Sam", tone: "friendly coach", length: "short" };
 const DEBRIEF_KEY = "scamsense:debrief";
 
 export function loadDebrief(): DebriefSettings {
@@ -92,7 +92,7 @@ export function buildReviewMessage(d: DebriefSettings, flagsUsed: string[] = [])
     d.length === "short"
       ? "in under 4 short sentences: say this was a simulated scam, name the 2 main tactics you used (quote yourself), and the one thing I should have done"
       : "in about 6-8 sentences: say this was a simulated scam, walk through each tactic you used with quotes, what I did well, what I missed, and what to do in a real call";
-  return `[SIMULATION OVER - REVIEW MODE] debriefer_name: ${d.name}. tone: ${d.tone}. Drop the caller role now. Introduce yourself as ${d.name}, the ScamSense debriefer, and ${len}. ${
+  return `[SIMULATION OVER] debriefer_name: ${d.name}. tone: ${d.tone}. Drop the caller role now. Introduce yourself as ${d.name}, the ScamSense debriefer, and ${len}. ${
     flagsUsed.length
       ? ` Red flags you used in this call: ${flagsUsed.join("; ")}. Before revealing them, first ask me which red flags I noticed, then tell me which I caught and which I missed.`
       : " First ask me which red flags I noticed."
