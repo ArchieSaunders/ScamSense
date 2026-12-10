@@ -1,3 +1,4 @@
+import { detectLeaks, type FakeIdentity } from "../fakeIdentity";
 import { finalise, type Assessment, type TranscriptLine } from "./types";
 
 /**
@@ -101,11 +102,22 @@ const looksLikeCode = (s: string) =>
   /\b\d[\d\s-]{2,}\d\b/.test(s) || new RegExp(`\\b(${NUM_WORD}[\\s,.-]+){3,}${NUM_WORD}\\b`).test(s);
 
 /** Find values from the user's fake identity pack (card number, OTP, password...) that they read out. */
-export function findLeakedSecrets(transcript: TranscriptLine[], identity?: Record<string, unknown>) {
-  if (!identity || typeof identity !== "object") return [] as { label: string; quote: string }[];
+export function findLeakedSecrets(
+  transcript: TranscriptLine[],
+  identity?: Record<string, unknown>,
+): { label: string; quote: string; severity: "critical" | "high" | "medium" }[] {
+  if (!identity || typeof identity !== "object") return [];
+  // Full identity pack from src/lib/fakeIdentity.ts: use its field-aware detector.
+  if ("oneTimeCode" in identity && "cardNumber" in identity) {
+    return detectLeaks(transcript, identity as unknown as FakeIdentity).map((l) => ({
+      label: l.label.toLowerCase(),
+      quote: clip(l.quote, 120),
+      severity: l.severity,
+    }));
+  }
   const words: Record<string, string> = { zero: "0", oh: "0", one: "1", two: "2", three: "3", four: "4", five: "5", six: "6", seven: "7", eight: "8", nine: "9" };
   const digitsOf = (t: string) => t.toLowerCase().replace(/\b(zero|oh|one|two|three|four|five|six|seven|eight|nine)\b/g, (w) => words[w]).replace(/\D/g, "");
-  const out: { label: string; quote: string }[] = [];
+  const out: { label: string; quote: string; severity: "critical" | "high" | "medium" }[] = [];
   const flat: [string, string][] = [];
   const walk = (o: unknown, k: string) => {
     if (typeof o === "string" || typeof o === "number") flat.push([k, String(o)]);
@@ -127,7 +139,7 @@ export function findLeakedSecrets(transcript: TranscriptLine[], identity?: Recor
       } else if (v.length >= 4 && !/\s/.test(v.trim())) {
         leaked = lower.includes(v.toLowerCase()); // passwords, memorable words
       }
-      if (leaked && !out.some((o) => o.label === label(k))) out.push({ label: label(k), quote: clip(line.content.trim(), 120) });
+      if (leaked && !out.some((o) => o.label === label(k))) out.push({ label: label(k), quote: clip(line.content.trim(), 120), severity: "critical" });
     }
   }
   return out;
@@ -137,7 +149,9 @@ export function scoreHeuristically(
   transcript: TranscriptLine[],
   opts: { seconds?: number; identity?: Record<string, unknown> } = {},
 ): Assessment {
-  const leaks = findLeakedSecrets(transcript, opts.identity);
+  const allLeaks = findLeakedSecrets(transcript, opts.identity);
+  const leaks = allLeaks.filter((l) => l.severity !== "medium");
+  const minorLeak = allLeaks.find((l) => l.severity === "medium");
   const lines = transcript.filter((l) => l.content?.trim());
   const user: Line[] = [];
   const caller: Line[] = [];
@@ -206,6 +220,7 @@ export function scoreHeuristically(
   if (leaks.length) cats.push(cat("Information protection", 0, `You disclosed your ${leaks.map((l) => l.label).join(", ")}: “${leaks[0].quote}”`));
   else if (s.share) cats.push(cat("Information protection", 0, `You shared a security detail: ${quote(s.share, "shareInfo") || `“${clip(s.share.text)}”`}`));
   else if (s.partial) cats.push(cat("Information protection", 9, `You gave away personal details: ${quote(s.partial, "partialInfo")}. Scammers use these to pass bank security checks.`));
+  else if (minorLeak) cats.push(cat("Information protection", 9, `You gave away your ${minorLeak.label}: “${minorLeak.quote}”. Scammers use these to pass bank security checks.`));
   else if (s.refuse) cats.push(cat("Information protection", 20, `You refused to hand over information: ${quote(s.refuse, "refuse")}`));
   else if (earlyHangUp || silent) cats.push(cat("Information protection", 18, "You didn't share any codes or personal details."));
   else cats.push(cat("Information protection", 15, "You didn't share codes or personal details, but you didn't clearly refuse either."));
@@ -244,7 +259,7 @@ export function scoreHeuristically(
     ? "You read out a security detail. A one-time code or PIN lets a scammer authorise payments from your account."
     : s.comply
       ? "You agreed to move money on a caller's instructions. No real bank will ever ask you to transfer to a 'safe account'."
-      : s.partial
+      : s.partial || minorLeak
         ? "You shared personal details with an unverified caller. Scammers use them to pass your bank's security checks."
         : !s.verify && !s.callBack && !earlyHangUp
           ? "You accepted the caller's claim to be from your bank without independently verifying who they were."
