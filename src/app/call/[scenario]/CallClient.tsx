@@ -37,6 +37,10 @@ export default function CallClient({ scenarioId, mystery = false }: { scenarioId
   const [status, setStatus] = useState<Status>("idle");
   const [error, setError] = useState("");
   const [seconds, setSeconds] = useState(0);
+  const secondsRef = useRef(0);
+  useEffect(() => {
+    secondsRef.current = seconds;
+  }, [seconds]);
   const [muted, setMuted] = useState(false);
   const [reviewMode, setReviewMode] = useState(false);
   const [coachConnecting, setCoachConnecting] = useState(false);
@@ -148,14 +152,14 @@ export default function CallClient({ scenarioId, mystery = false }: { scenarioId
       const res = await fetch("/api/assess", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ scenarioId, transcript: scored, seconds, identity }),
+        body: JSON.stringify({ scenarioId, transcript: scored, seconds: secondsRef.current, identity }),
       });
       if (!res.ok) throw new Error(`assess ${res.status}`);
       result = await res.json();
     } catch (e) {
       // Never lose the demo: score locally with the keyword scorer.
       console.error("[call] /api/assess failed, scoring locally", e);
-      result = scoreHeuristically(scored, { seconds, identity });
+      result = scoreHeuristically(scored, { seconds: secondsRef.current, identity });
     }
     sessionStorage.setItem(
       "scamsense:last",
@@ -163,7 +167,7 @@ export default function CallClient({ scenarioId, mystery = false }: { scenarioId
         scenarioId,
         transcript: transcriptRef.current,
         result,
-        seconds,
+        seconds: secondsRef.current,
         identity: identityRef.current,
         // Present only for mystery calls. Results page: show "You said X, it was Y" (correct = verdict === actual).
         ...(mystery && verdict
