@@ -23,6 +23,8 @@ import { agentContextSummary, getOrCreateIdentity, type FakeIdentity, type Scena
 
 type Status = "idle" | "connecting" | "live" | "ending" | "error";
 
+const SPOKEN_DEBRIEF = process.env.NEXT_PUBLIC_SPOKEN_DEBRIEF === "1";
+
 export default function CallClient({ scenarioId, mystery = false }: { scenarioId: string; mystery?: boolean }) {
   const scenario = getScenario(scenarioId);
   const router = useRouter();
@@ -362,7 +364,9 @@ export default function CallClient({ scenarioId, mystery = false }: { scenarioId
                 <button onClick={toggleMute} className="rounded-full bg-white/10 px-5 py-3 backdrop-blur hover:bg-white/20">
                   {muted ? "Unmute" : "Mute"}
                 </button>
-                {!reviewMode && !mystery && (
+                {/* Spoken debrief is off by default: in tests, messages sent mid-call through Anam closed the
+                    ElevenLabs session. Set NEXT_PUBLIC_SPOKEN_DEBRIEF=1 to show the button. */}
+                {SPOKEN_DEBRIEF && !reviewMode && !mystery && (
                   <button onClick={startReview} className="rounded-full bg-amber-500/90 px-5 py-3 font-semibold text-slate-950 hover:bg-amber-400">
                     Reveal &amp; debrief
                   </button>
