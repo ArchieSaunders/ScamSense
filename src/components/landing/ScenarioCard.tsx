@@ -51,16 +51,6 @@ export function ScenarioCard({ scenario: s, selected = false, onSelect }: Props)
       <p className="mt-1 text-sm text-sky-200/80">{s.caller}</p>
       <p className="mt-3 text-sm leading-relaxed text-slate-400">{s.blurb}</p>
 
-      <div className="mt-5">
-        <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Tactics used</p>
-        <ul className="mt-2 flex flex-wrap gap-1.5">
-          {s.tactics.map((t) => (
-            <li key={t} className="rounded-md border border-white/10 bg-white/[0.04] px-2 py-0.5 text-xs text-slate-300">
-              {t}
-            </li>
-          ))}
-        </ul>
-      </div>
 
       <div className="mt-auto pt-6">
         {s.live && onSelect ? (
